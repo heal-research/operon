@@ -99,11 +99,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1787905527,
-        "narHash": "sha256-PLZwFlEaSwKKRxCEsKzUuSdVS5iTjtbNmtUymhTk1C4=",
+        "lastModified": 1796032552,
+        "narHash": "sha256-BqlAS0/H/urd78MVAuZ78kOiyKPEUo8kTUSaIyz9cRE=",
         "owner": "foolnotion",
         "repo": "nur-pkg",
-        "rev": "61c807696893954972b52eb8499631f50bbe2943",
+        "rev": "2dbcb1faadca0a426b1ff522a91b12a6b58aaf0f",
         "type": "github"
       },
       "original": {
