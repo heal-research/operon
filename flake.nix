@@ -68,12 +68,18 @@
             overlays = [
               foolnotion.overlay
               (final: prev: {
+                # Eigen 5.0.1 with the lmqrsolv zero-diagonal fix (libeigen/eigen#3297),
+                # for operon and for the header-only siblings that propagate Eigen: two
+                # Eigen versions on one include path must not happen.
+                eigen = prev.eigen-patched;
                 fluky = fluky.packages.${system}.default;
                 glaze = prev.glaze.override { enableSSL = false; };
                 # Unicode-aware --help wrapping isn't worth pulling in ICU
                 # (and its static archives) just for line-wrapping cosmetics.
                 cxxopts = prev.cxxopts.override { enableUnicodeHelp = false; };
-                lbfgs = lbfgs.packages.${system}.default;
+                lbfgs = lbfgs.packages.${system}.default.overrideAttrs (old: {
+                  propagatedBuildInputs = map (p: if (p.pname or "") == "eigen" then final.eigen else p) old.propagatedBuildInputs;
+                });
                 infix-parser = infix-parser.packages.${system}.default;
                 infix-parser-static = infix-parser.packages.${system}.library-static;
                 ndsort = ndsort.packages.${system}.default;
