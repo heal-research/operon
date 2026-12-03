@@ -414,7 +414,15 @@ auto RunNsgp(cxxopts::ParseResult const& result, Operon::Cli::FinalRun& finalRun
 
         auto femaleSelector = Operon::ParseSelector(result["female-selector"].as<std::string>(), comp);
         auto maleSelector = Operon::ParseSelector(result["male-selector"].as<std::string>(), comp);
-        Operon::CoefficientOptimizer cOpt { optimizer.get() };
+        // --restarts: the optimizer is run from perturbed copies of the coefficients too, and the best fit is kept
+        std::unique_ptr<Operon::RestartingOptimizer> restartingOptimizer;
+        if (auto const restarts = result["restarts"].as<size_t>(); restarts > 0) {
+            restartingOptimizer = std::make_unique<Operon::RestartingOptimizer>(
+                optimizer.get(), restarts, result["restart-scale"].as<double>());
+        }
+        Operon::CoefficientOptimizer cOpt { restartingOptimizer
+                ? static_cast<Operon::OptimizerBase const*>(restartingOptimizer.get())
+                : optimizer.get() };
 
         auto generator = Operon::ParseGenerator(result["offspring-generator"].as<std::string>(), *activeEvaluator,
             crossover, mutator, *femaleSelector, *maleSelector, &cOpt);

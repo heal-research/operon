@@ -236,6 +236,13 @@
         },
         "lamarckian_probability": {
           "type": "number"
+        },
+        "restarts": {
+          "$ref": "common.schema.json#/$defs/uint"
+        },
+        "restart_scale": {
+          "type": "number",
+          "minimum": 0
         }
       }
     },

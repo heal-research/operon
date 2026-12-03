@@ -6,10 +6,15 @@
 #define OPERON_OPTIMIZER_HPP
 
 #include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <gsl/pointers>
 #include <lbfgs/solver.hpp>
 #include <limits>
+#include <optional>
+#include <random>
 #include <tl/expected.hpp>
 #include <variant>
 #include <vector>
@@ -56,11 +61,11 @@ public:
     virtual ~OptimizerBase() = default;
 
     [[nodiscard]] auto GetProblem() const -> Problem const* { return problem_.get(); }
-    [[nodiscard]] auto BatchSize() const -> std::size_t { return batchSize_; }
-    [[nodiscard]] auto Iterations() const -> std::size_t { return iterations_; }
+    [[nodiscard]] virtual auto BatchSize() const -> std::size_t { return batchSize_; }
+    [[nodiscard]] virtual auto Iterations() const -> std::size_t { return iterations_; }
 
-    auto SetBatchSize(std::size_t batchSize) const { batchSize_ = batchSize; }
-    auto SetIterations(std::size_t iterations) const { iterations_ = iterations; }
+    virtual void SetBatchSize(std::size_t batchSize) const { batchSize_ = batchSize; }
+    virtual void SetIterations(std::size_t iterations) const { iterations_ = iterations; }
 
     [[nodiscard]] virtual auto Optimize(Operon::RandomGenerator& rng, Tree const& tree) const -> FitOutcome = 0;
 };
@@ -442,6 +447,112 @@ private:
     gsl::not_null<JIT::JitEvaluator const*> jitEval_;
 };
 #endif // HAVE_ASMJIT
+
+namespace detail {
+    inline auto MutableDiagnostics(FitOutcome& outcome) -> FitDiagnostics&
+    {
+        if (outcome) {
+            return *outcome;
+        }
+        return std::visit([](auto& error) -> FitDiagnostics& { return error; }, outcome.error());
+    }
+
+    // `cost` is lower than `reference`. As in the engine's fit-success test, a NaN reference is beaten by any finite cost.
+    inline auto Beats(double cost, double reference) -> bool { return Operon::Less<true> {}(cost, reference); }
+
+    // Each coefficient c becomes c + scale * (|c| * z1 + 0.1 * z2) with z1, z2 ~ N(0, 1), drawn in that order.
+    // Returns nothing if a perturbed coefficient is not representable as a Scalar.
+    inline auto Perturb(std::vector<Operon::Scalar> coefficients, double scale, Operon::RandomGenerator& rng)
+        -> std::optional<std::vector<Operon::Scalar>>
+    {
+        constexpr auto limit = static_cast<double>(std::numeric_limits<Operon::Scalar>::max());
+        std::normal_distribution<double> normal { 0.0, 1.0 };
+        auto representable = true;
+        for (auto& c : coefficients) {
+            auto const value = static_cast<double>(c);
+            auto const z1 = normal(rng);
+            auto const z2 = normal(rng);
+            auto const perturbed = value + scale * (std::abs(value) * z1 + 0.1 * z2);
+            representable = representable && std::abs(perturbed) <= limit;
+            c = representable ? static_cast<Operon::Scalar>(perturbed) : value;
+        }
+        if (!representable) {
+            return std::nullopt;
+        }
+        return coefficients;
+    }
+} // namespace detail
+
+// Fits with the inner optimizer from the carried coefficients, then from `restarts` copies perturbed by
+// c + scale * (|c| * z1 + 0.1 * z2), z ~ N(0, 1). A restart that succeeds with a finite cost below both the incumbent's and the
+// carried start's replaces the carried fit. The outcome is the winning fit's, except that its work counters sum all fits
+// (clamped to INT_MAX) and its InitialCost is that fit's own start, which for a restart is the perturbed one. The iteration
+// and batch-size settings are the inner optimizer's: they are read from it and set on it.
+class RestartingOptimizer final : public OptimizerBase {
+public:
+    RestartingOptimizer(gsl::not_null<OptimizerBase const*> inner, std::size_t restarts, double scale)
+        : OptimizerBase { inner->GetProblem() }
+        , inner_ { inner }
+        , restarts_ { restarts }
+        , scale_ { scale }
+    {
+    }
+
+    [[nodiscard]] auto BatchSize() const -> std::size_t final { return inner_->BatchSize(); }
+    [[nodiscard]] auto Iterations() const -> std::size_t final { return inner_->Iterations(); }
+    void SetBatchSize(std::size_t batchSize) const final { inner_->SetBatchSize(batchSize); }
+    void SetIterations(std::size_t iterations) const final { inner_->SetIterations(iterations); }
+
+    [[nodiscard]] auto Optimize(Operon::RandomGenerator& rng, Operon::Tree const& tree) const -> FitOutcome final
+    {
+        auto outcome = inner_->Optimize(rng, tree);
+        if (restarts_ == 0) {
+            return outcome;
+        }
+
+        auto const carriedStart = tree.GetCoefficients();
+        auto const carriedInitialCost = static_cast<double>(Diagnostics(outcome).InitialCost);
+        // a carried fit that did not improve leaves the coefficients as they were
+        auto bestCost = outcome.has_value() ? static_cast<double>(outcome->FinalCost) : carriedInitialCost;
+        auto const& carried = Diagnostics(outcome);
+        long long functionEvaluations = carried.FunctionEvaluations;
+        long long jacobianEvaluations = carried.JacobianEvaluations;
+        long long iterations = carried.Iterations;
+
+        auto scratch = tree; // the carried tree is not ours to change; every start goes through this copy
+        for (std::size_t r = 0; r < restarts_; ++r) {
+            auto start = detail::Perturb(carriedStart, scale_, rng);
+            if (!start.has_value()) {
+                continue;
+            }
+            scratch.SetCoefficients(*start);
+            auto candidate = inner_->Optimize(rng, scratch);
+            auto const& fit = Diagnostics(candidate);
+            functionEvaluations += fit.FunctionEvaluations;
+            jacobianEvaluations += fit.JacobianEvaluations;
+            iterations += fit.Iterations;
+
+            auto const cost = static_cast<double>(fit.FinalCost);
+            if (candidate.has_value() && std::isfinite(cost) && detail::Beats(cost, bestCost)
+                && detail::Beats(cost, carriedInitialCost)) {
+                bestCost = cost;
+                outcome = std::move(candidate);
+            }
+        }
+
+        auto& total = detail::MutableDiagnostics(outcome);
+        constexpr long long intMax = std::numeric_limits<int>::max();
+        total.FunctionEvaluations = static_cast<int>(std::min(functionEvaluations, intMax));
+        total.JacobianEvaluations = static_cast<int>(std::min(jacobianEvaluations, intMax));
+        total.Iterations = static_cast<int>(std::min(iterations, intMax));
+        return outcome;
+    }
+
+private:
+    gsl::not_null<OptimizerBase const*> inner_;
+    std::size_t restarts_;
+    double scale_;
+};
 
 } // namespace Operon
 #endif
