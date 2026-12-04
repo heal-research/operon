@@ -17,7 +17,6 @@
 
 namespace Operon {
 using Hash = uint64_t;
-constexpr HashFunction HashFunc = HashFunction::XXHash;
 
 using RandomGenerator = fluky::xoshiro256ss;
 
