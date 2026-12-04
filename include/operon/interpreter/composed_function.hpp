@@ -2,8 +2,8 @@
 // SPDX-FileCopyrightText: Copyright 2019-2025 Heal Research
 // SPDX-FileCopyrightText: Copyright 2025-present Bogdan Burlacu and contributors
 
-#ifndef OPERON_CORE_COMPOSED_FUNCTION_HPP
-#define OPERON_CORE_COMPOSED_FUNCTION_HPP
+#ifndef OPERON_INTERPRETER_COMPOSED_FUNCTION_HPP
+#define OPERON_INTERPRETER_COMPOSED_FUNCTION_HPP
 
 #include <algorithm>
 #include <array>
@@ -19,37 +19,25 @@
 #include <utility>
 #include <vector>
 
-#include "dispatch.hpp"
-#include "node.hpp"
+#include "operon/core/dispatch.hpp"
+#include "operon/core/node.hpp"
+#include "operon/core/postorder_evaluator.hpp"
+#include "operon/core/pset.hpp"
+#include "operon/core/symbol_library.hpp"
+#include "operon/core/tree.hpp"
+#include "operon/core/tree_diff.hpp"
 #include "operon/hash/hash.hpp"
 #include "operon/interpreter/affine_evaluator.hpp"
 #include "operon/interpreter/interval_evaluator.hpp"
 #include "operon/parser/infix.hpp"
-#include "postorder_evaluator.hpp"
-#include "pset.hpp"
-#include "symbol_library.hpp"
-#include "tree.hpp"
-#include "tree_diff.hpp"
 
-// Derives DispatchTable Callable<T>/CallableDiff<T> entries for a composed
-// function (see operon-planning/designs/composed-functions.md) from its
-// already-parsed body Tree, by walking the body's own private node buffer
-// and recursing into each constituent built-in's own already-registered
-// Callable/CallableDiff — no reimplementation of the underlying math.
-//
-// v1 scope: body Trees only ever reference built-ins (ParseFunctionBody's
-// grammar), so every Function node's Callable/CallableDiff is guaranteed
-// resolvable against `dt` at construction time.
+// Derives DispatchTable Callable<T>/CallableDiff<T> entries for a composed function from its parsed body Tree by
+// recursing into the already-registered built-ins. Bodies only reference built-ins, so every one resolves against `dt`.
 
 namespace Operon {
 
 namespace detail {
-    // Resolve each unique built-in hash appearing in `body` to its Callable
-    // (or CallableDiff) from `dt`, once, by value — the derived
-    // Callable/CallableDiff must not hold a reference/pointer to `dt`
-    // itself (which could dangle or go stale if the table is later copied),
-    // same "don't bind to one specific object instance" principle as the
-    // rejected dataset-variable-inside-a-body idea.
+    // Resolves each built-in hash in `body` to its callable, by value: the derived callable must not point into `dt`.
     template <typename Fn, typename DTable, typename Getter>
     auto ResolveOps(DTable const& dt, Tree const& body, Getter&& get) -> Operon::Map<Operon::Hash, Fn>
     {
@@ -62,8 +50,7 @@ namespace detail {
         return ops;
     }
 
-    // The callable behind a DispatchTable::Find* result, by value. A hash the table cannot supply (unregistered, or
-    // registered without a usable callable for this scalar type) is rejected when the composed function is built.
+    // The callable behind a Find* result, by value; a missing one is rejected when the function is built.
     template <typename Fn> auto RequireOp(Fn const* op, Operon::Hash hash) -> Fn
     {
         if (op == nullptr) {
@@ -72,16 +59,7 @@ namespace detail {
         return *op;
     }
 
-    // Looks up `hash` in `ops` (as built by ResolveOps above, which walks the
-    // exact same body this is later consulted against — a miss here should
-    // be unreachable in practice, since ResolveOps would already have thrown
-    // a descriptive error from RequireOp at
-    // construction time if `dt` were missing that built-in). Throws
-    // std::invalid_argument rather than letting a plain `.at()` surface
-    // std::out_of_range, for consistency with every other rejection path in
-    // this file (ValidateUserHash, ValidateSymbolicDiffCoverage, the
-    // preflight duplicate check, RegisterBinarySymbolicDeriv's hardcoded-hash
-    // guard all throw std::invalid_argument with a descriptive message).
+    // Looks up `hash` in `ops` (built by ResolveOps over the same body, so a miss should be unreachable).
     template <typename Fn> auto GetOp(Operon::Map<Operon::Hash, Fn> const& ops, Operon::Hash hash) -> Fn const&
     {
         auto it = ops.find(hash);
@@ -94,18 +72,8 @@ namespace detail {
         return it->second;
     }
 
-    // Binds the composed function's formal-parameter index to the outer
-    // call site's actual argument node index. Tree::Indices yields children
-    // nearest-first (the *last*-pushed/last-written argument first — see
-    // e.g. MakeBinaryCallable's "first child is at i-1" comment in
-    // symbol_library.hpp, and Dispatch::BinaryOp/NaryOp, which all consume
-    // it in that same near-to-far order without reinterpreting it as
-    // textual order). params[0] is the *first textually-written* formal
-    // parameter, i.e. the *farthest*/earliest-pushed child — the reverse of
-    // Tree::Indices' own enumeration order. Confirmed empirically (not just
-    // by re-deriving the parse convention): an order-sensitive composed
-    // body (`a - b`) evaluated against `sub2(x, y)` must equal `x - y`, and
-    // only reversing Tree::Indices' order here produces that.
+    // Maps the formal-parameter index to the call site's argument node. Tree::Indices yields children nearest-first,
+    // so the order is reversed: params[0] is the farthest child (`a - b` over sub2(x, y) must give x - y).
     inline auto BindArgIndices(Operon::Vector<Node> const& outerNodes, std::size_t i, std::size_t arity)
         -> std::array<std::int64_t, kMaxComposedFunctionArity>
     {
@@ -122,26 +90,15 @@ namespace detail {
     }
 } // namespace detail
 
-// A v1 composed-function body only ever references built-ins (see
-// ParseFunctionBody), but not every built-in has symbolic-diff coverage —
-// tree_diff.cpp explicitly leaves Aq/Powabs/Fmin/Fmax and Abs/Sqrtabs/
-// Floor/Ceil undifferentiated (silently degrading to a Zero gradient
-// through the JIT path). Registering a composed function whose body uses
-// one of these would silently produce a model whose coefficients under
-// that composed function never move when fit via the JIT path — exactly
-// the "silent wrong gradient" failure class this design has avoided
-// everywhere else. Policy (design-doc decided): reject at registration.
+// Bodies only reference built-ins, but tree_diff.cpp leaves Aq/Powabs/Fmin/Fmax and Abs/Sqrtabs/Floor/Ceil
+// undifferentiated (a silent zero gradient), so a body using one is rejected at registration.
 inline auto HasSymbolicDerivCoverage(Operon::Node const& n) -> bool
 {
     if (n.IsLeaf()) {
         return true;
     } // param/constant leaves: trivial, always covered
-    // Mirrors Deriv()'s own hash-based dispatch order exactly (tree_diff.cpp)
-    // — arity must NOT be checked first: Sub/Div both have real arity==1
-    // rules (unary minus, reciprocal) special-cased by hash before Deriv()
-    // ever reaches its generic "arity==1, consult the unary registry"
-    // fallback, so checking arity==1 up front would wrongly flag them as
-    // uncovered.
+    // Mirrors Deriv()'s hash-based dispatch order: Sub/Div have arity-1 rules that must be tested before the generic
+    // arity-1 fallback.
     if (n.IsAddition() || n.IsMultiplication()) {
         return true;
     } // n-ary, always covered
@@ -163,10 +120,7 @@ inline auto HasSymbolicDerivCoverage(Operon::Node const& n) -> bool
     return false; // matches Deriv()'s final fallthrough `return Zero;`
 }
 
-// Throws std::invalid_argument naming the first offending node's hash if
-// `body` references any built-in lacking symbolic-diff coverage. Call this
-// at composed-function registration time, before deriving/registering the
-// backend hooks — never silently degrade.
+// Throws std::invalid_argument naming the first built-in in `body` that lacks a symbolic-diff rule.
 inline void ValidateSymbolicDiffCoverage(Tree const& body)
 {
     for (auto const& n : body.Nodes()) {
@@ -179,26 +133,9 @@ inline void ValidateSymbolicDiffCoverage(Tree const& body)
     }
 }
 
-// Guards three structural invariants that every Diff*/MakeComposedCallableDiff
-// helper below relies on but doesn't itself re-check per node (that would
-// cost per-evaluation, not just per-registration): v1's grammar
-// (ParseFunctionBody, reduce=false) only ever emits Function nodes of arity
-// <= kMaxComposedFunctionArity, never emits a Ref (no aliased/shared
-// subexpressions within a body), and every Variable leaf's hash is exactly
-// ParamHash(pIdx) for some pIdx < arity. All three are unreachable through
-// the public API today, but silently wrong if violated: DiffCopyBody/
-// DiffParam's Sub/Div arity==2 fallthrough would misread an arity>2 node's
-// children, MakeComposedCallableDiff's reverse-trace `*=` accumulation is
-// only correct for a tree where every node has exactly one parent (a Ref
-// would give a node two parents and the second visit's `*=` would multiply
-// into, rather than add to, the first's contribution, silently discarding
-// it), and every `args[pIdx]`/`childIdx[pIdx]` indexing site in this file
-// would read out of bounds or bind the wrong argument for a Variable leaf
-// whose hash doesn't land in the expected ParamHash band. Call this once at
-// registration time, right after ValidateSymbolicDiffCoverage, so a future
-// parser change that starts emitting any of these three shapes fails loudly
-// here instead of producing a silently wrong derivative (or an out-of-bounds
-// read) later.
+// Rejects bodies the Diff* helpers cannot handle: arity above kMaxComposedFunctionArity, Ref nodes (the reverse-trace
+// `*=` accumulation needs one parent per node), and Variable leaves that are not a valid ParamHash for `arity`.
+// The grammar cannot produce them today; call once at registration.
 inline void ValidateBodyStructuralInvariants(Tree const& body, std::size_t arity)
 {
     for (auto const& n : body.Nodes()) {
@@ -225,20 +162,14 @@ inline void ValidateBodyStructuralInvariants(Tree const& body, std::size_t arity
 }
 
 namespace detail {
-    // A composed function's symbolic-derivative rule builds/extends the *same* live dag/memo Deriv() threads
-    // through the outer tree's own differentiation, through the public GetSymbolicDerivConst /
-    // MakeSymbolicDerivUnary / MakeSymbolicDerivBinary builders -- the node-sharing logic every built-in rule uses.
+    // The derivative rule extends the live dag/memo that Deriv() threads through the outer tree, using the public
+    // GetSymbolicDerivConst/MakeSymbolicDerivUnary/MakeSymbolicDerivBinary builders.
     using DiffNodes = Operon::Vector<Node>;
     using DiffMemo = Operon::DerivMemo;
     inline constexpr std::size_t DiffZero = std::numeric_limits<std::size_t>::max();
 
-    // Copies bodyNodes[k]'s structure into the live dag once, memoized in
-    // `bodyToLive` (postfix order — children already copied by the time a
-    // parent is reached). A param leaf isn't copied at all: it maps
-    // directly to the live outer child index already sitting in `dag`
-    // (that live subtree literally *is* the value of that parameter — no
-    // new node needed, matching MakeComposedCallable's own "substitute, don't
-    // recompute" approach).
+    // Copies bodyNodes into the live dag once, memoized in `bodyToLive` (postfix order). A param leaf maps to the live
+    // outer child already in `dag`.
     inline void DiffCopyBody(DiffNodes& dag, DiffMemo& memo, Operon::Vector<Node> const& bodyNodes,
         std::array<std::int64_t, kMaxComposedFunctionArity> const& liveChildIdx, std::vector<std::size_t>& bodyToLive)
     {
@@ -251,9 +182,7 @@ namespace detail {
                 bodyToLive[k] = Operon::GetSymbolicDerivConst(dag, memo, n.Value);
             } else {
                 auto const op = static_cast<Operon::BuiltinOp>(n.HashValue);
-                // Resolve children via Tree::Indices (already-established
-                // near/far convention — see BindArgIndices) and translate
-                // through bodyToLive.
+                // children via Tree::Indices (see BindArgIndices), translated through bodyToLive
                 Operon::Vector<std::size_t> children;
                 for (auto c : Tree::Indices(bodyNodes, k)) {
                     children.push_back(bodyToLive[c]);
@@ -261,21 +190,15 @@ namespace detail {
                 if (n.Arity == 1) {
                     bodyToLive[k] = Operon::MakeSymbolicDerivUnary(dag, memo, op, children[0]);
                 } else {
-                    // near=children[0], far=children[1] — matches MakeSymbolicDerivBinary's
-                    // own (a=near,b=far) convention directly, no reordering.
+                    // near=children[0], far=children[1]: MakeSymbolicDerivBinary's (a, b) order
                     bodyToLive[k] = Operon::MakeSymbolicDerivBinary(dag, memo, op, children[0], children[1]);
                 }
             }
         }
     }
 
-    // Mirrors tree_diff.cpp's Deriv() structure exactly (Add/Mul/Sub/Div/Pow
-    // hardcoded, unary ops via the existing GetUnarySymbolicDeriv registry),
-    // but differentiates w.r.t. a *parameter* rather than a variable's
-    // weight: d(param_k)/d(param_k) = 1 (a plain constant), not the
-    // "weight-of-a-variable" rule Deriv() uses for ordinary Optimize=true
-    // Variable leaves — see the design doc's Fix-2 for why conflating these
-    // two would compute the wrong derivative.
+    // Mirrors Deriv() (Add/Mul/Sub/Div/Pow hardcoded, unary ops via GetUnarySymbolicDeriv) but differentiates with
+    // respect to a parameter: d(param_k)/d(param_k) is a plain constant 1, not Deriv()'s variable-weight rule.
     inline auto DiffParam(DiffNodes& dag, DiffMemo& memo, Operon::Vector<Node> const& bodyNodes,
         std::vector<std::size_t> const& bodyToLive, std::size_t k, std::size_t targetParam) -> std::size_t
     {
@@ -404,12 +327,7 @@ namespace detail {
             return Operon::MakeSymbolicDerivBinary(dag, memo, Operon::BuiltinOp::Div, num, denom);
         }
         if (n.IsPow()) {
-            // bodyToLive[k] below is the live dag index DiffCopyBody copied
-            // this Pow node's own primal into — already an unweighted fresh
-            // node (MakeSymbolicDerivBinary(Pow, ...) from DiffCopyBody), semantically
-            // equivalent to Deriv()'s own hardcoded Pow case in tree_diff.cpp,
-            // which recomputes an unweighted Pow(j, k) fresh from children for
-            // the same k*ln(j)/j and ln(j) terms.
+            // bodyToLive[k] is DiffCopyBody's unweighted copy of this Pow, as in Deriv()'s hardcoded Pow case
             auto j = bodyToLive[children[0]];
             auto k2 = bodyToLive[children[1]];
             auto dj = DiffParam(dag, memo, bodyNodes, bodyToLive, children[0], targetParam);
@@ -437,9 +355,7 @@ namespace detail {
             }
             return result;
         }
-        // unary built-in with registered symbolic-diff coverage (guaranteed
-        // by ValidateSymbolicDiffCoverage at registration time — Aq/Powabs/
-        // Fmin/Fmax and unregistered unary ops never reach this point).
+        // unary built-in; ValidateSymbolicDiffCoverage ensures it has a rule
         auto dj = DiffParam(dag, memo, bodyNodes, bodyToLive, children[0], targetParam);
         if (dj == DiffZero) {
             return DiffZero;
@@ -453,16 +369,8 @@ namespace detail {
     }
 } // namespace detail
 
-// Builds a symbolic-derivative rule for an *arity-1* composed function,
-// pluggable directly into the existing Operon::RegisterUnarySymbolicDeriv
-// registry — no core tree_diff.cpp changes needed for this arity (Deriv()
-// already consults that registry for every unary node). Differentiation is
-// re-run fresh on every invocation (once per occurrence in whatever outer
-// tree is being differentiated, at dag-construction time — not a per-row
-// hot path) rather than precomputed-once-and-grafted: the body is small, so
-// the simpler "just recompute" approach costs nothing measurable and avoids
-// the added complexity of template-dag index-substitution.
-//
+// Symbolic-derivative rule for an arity-1 composed function, registered through RegisterUnarySymbolicDeriv. The body
+// is re-differentiated per use at dag-construction time; the body is small, so no template-dag grafting.
 inline auto MakeComposedUnarySymbolicDerivRule(Tree const& body) -> UnarySymbolicDerivRule
 {
     auto const& bodyNodes = body.Nodes();
@@ -476,19 +384,8 @@ inline auto MakeComposedUnarySymbolicDerivRule(Tree const& body) -> UnarySymboli
         };
 }
 
-// Binary counterpart, pluggable into Operon::RegisterBinarySymbolicDeriv
-// (a new registry, wired into tree_diff.cpp's Deriv() arity==2 fallthrough
-// right after the Aq/Powabs/Fmin/Fmax exclusion block — Deriv() itself
-// otherwise unmodified). Same "recompute fresh on every invocation, no
-// template-dag grafting" simplification as the unary rule.
-//
-// j = near child (i-1), k = far child — Deriv()'s own convention, same as
-// Pow's hardcoded case. This is the *reverse* of textual/formal-parameter
-// order: param[0] (textually first) binds to the far child, param[1] binds
-// to the near child — same reversal BindArgIndices applies for the numeric
-// Callable derivation, confirmed empirically there (Tree::Indices
-// enumerates nearest-first). Getting this backwards here would silently
-// swap ∂f/∂param0 and ∂f/∂param1.
+// Binary counterpart, registered through RegisterBinarySymbolicDeriv. j is the near child, k the far child (Deriv()'s
+// convention): param[0] binds to the far child, as in BindArgIndices. Swapping them would swap ∂f/∂param0 and ∂f/∂param1.
 inline auto MakeComposedBinarySymbolicDerivRule(Tree const& body) -> BinarySymbolicDerivRule
 {
     auto const& bodyNodes = body.Nodes();
@@ -539,12 +436,7 @@ auto MakeComposedCallable(DTable const& dt, Tree const& body, std::size_t arity)
                 continue;
             }
             if (n.IsVariable()) {
-                // param leaf: HashValue = ParamHash(paramIdx); read the
-                // corresponding already-computed argument value straight
-                // from the outer buffer (weight is always 1 on a
-                // freshly-parsed param leaf — see ParseFunctionBody — but
-                // multiply anyway rather than assume, in case that ever
-                // changes).
+                // param leaf: scale the outer argument's value by the leaf's weight
                 auto const paramIdx = static_cast<std::size_t>(n.HashValue - Operon::BuiltinOpCount);
                 auto const* src = Backend::Ptr<T, S>(outerData, childIdx[paramIdx]);
                 auto const w = static_cast<T>(n.Value);
@@ -553,8 +445,7 @@ auto MakeComposedCallable(DTable const& dt, Tree const& body, std::size_t arity)
                 }
                 continue;
             }
-            // Function node: every name in a v1 body is a built-in, already
-            // resolved into `ops` above.
+            // Function node: a built-in, resolved into `ops` above.
             std::invoke(detail::GetOp(ops, n.HashValue), bodyNodes, view, static_cast<std::size_t>(k), rg);
         }
 
@@ -583,14 +474,7 @@ auto MakeComposedCallableDiff(DTable const& dt, Tree const& body, std::size_t ar
 
     return [bodyNodes, fns = std::move(fns), dfs = std::move(dfs), arity](Operon::Vector<Node> const& outerNodes,
                Backend::View<T const, S> outerPrimal, Backend::View<T, S> outerTrace, int i, int j) {
-        // Redeclared rather than captured: DTable/T are the enclosing
-        // function template's own type parameters, visible here with no
-        // capture needed (only values need capturing, not types) — this
-        // sidesteps a real Clang/GCC disagreement over whether this
-        // specific constexpr capture is "needed" (one requires it, the
-        // other errors on its presence as unused; the clang build under
-        // test even crashed outright on one capture-syntax variant tried
-        // while chasing this) by not capturing it at all.
+        // Redeclared, not captured: capturing this constexpr is accepted by one of Clang/GCC and rejected by the other.
         constexpr auto S = DTable::template BatchSize<T>;
         auto const nNodes = static_cast<std::int64_t>(bodyNodes.size());
         auto const childIdx = detail::BindArgIndices(outerNodes, static_cast<std::size_t>(i), arity);
@@ -603,13 +487,7 @@ auto MakeComposedCallableDiff(DTable const& dt, Tree const& body, std::size_t ar
             }
         }
 
-        // Forward pass: re-derive the body's own primal values, seeded from
-        // the outer buffer's already-computed argument value at childIdx[*]
-        // (the *outer* primal, not a fresh recomputation — same "reuse the
-        // caller's already-computed form" principle as the affine/interval
-        // correlation fix in the design, applied here to keep this
-        // self-contained rather than depending on the outer Callable's own
-        // private buffer, which isn't visible here).
+        // Forward pass: recompute the body's primal values, seeded from the outer buffer's argument values.
         Backend::Buffer<T, S> primalBuf(S, nNodes);
         Backend::View<T, S> primalView { primalBuf };
         for (std::int64_t k = 0; k < nNodes; ++k) {
@@ -633,10 +511,8 @@ auto MakeComposedCallableDiff(DTable const& dt, Tree const& body, std::size_t ar
             }
         }
 
-        // Reverse pass: seed the body root's trace to 1, walk backward,
-        // consulting each constituent op's own CallableDiff for the
-        // unweighted local derivative, then applying that node's own weight
-        // once while propagating — mirroring Interpreter::ReverseTraceGeneric.
+        // Reverse pass: seed the root's trace with 1 and walk backward through each op's CallableDiff, applying each
+        // node's weight once (as Interpreter::ReverseTraceGeneric does).
         Backend::Buffer<T, S> traceBuf(S, nNodes);
         Backend::View<T, S> traceView { traceBuf };
         std::fill_n(traceBuf.data(), static_cast<std::size_t>(S * nNodes), T { 0 });
@@ -695,22 +571,8 @@ auto MakeComposedCallableDiff(DTable const& dt, Tree const& body, std::size_t ar
 }
 
 namespace detail {
-    // Shared "kind" policy for the interval/affine mini-evaluators below.
-    // MakeComposed{Interval,Affine}{Unary,Binary}Fn were four ~150-line,
-    // near-verbatim copies of the same per-node dispatch (the same
-    // add/mul/sub/div/min/max folds, the same 6-case switch over the
-    // structural Add/Mul/Sub/Div/Fmin/Fmax hashes plus a registry-consulting
-    // default) differing only in: the leaf value type (interval vs affine
-    // form), whether ops need a threaded affine context, and which
-    // registry/builtin-registration function to consult. Collapsing that
-    // into one generic EvaluateComposedBody<Policy> plus a per-kind Policy
-    // struct means a fix or a new structural op only needs to change one
-    // place, not four.
-    //
-    // IntervalPolicy's Ctx is a dummy empty tag: interval ops take no
-    // context, but a single shared EvaluateComposedBody needs one uniform
-    // `Ctx const&` parameter across both kinds, so Interval's Ctx-taking
-    // methods simply ignore it.
+    // Per-kind policy for the shared body evaluator below: leaf value type, optional affine context, and the
+    // registry to consult. IntervalPolicy takes a dummy context so both kinds share one signature.
     struct NoAffineContext {};
 
     struct IntervalPolicy {
@@ -796,13 +658,7 @@ namespace detail {
             return fmt::format("composed-function {} evaluation: node kind `{}` not yet mapped", Kind, node.Name());
         }
 
-        // pappus::ops::constant(context, value) needs a *non-const*
-        // pappus::ops::affine_context<T>& (it allocates no new symbol for a
-        // plain scalar, but is still declared non-const) — every caller here
-        // only ever has a const Context. affine_form's own constructor taking
-        // the *inner* pappus::affine_context (ctx.state) by const reference
-        // is the equivalent leaf-construction path that actually accepts a
-        // const context — used directly here instead.
+        // ops::constant needs a non-const context; Value's constructor from the inner state accepts a const one
         static auto MakeConstant(Context const& ctx, Scalar v) -> Value { return Value { ctx.state, v }; }
         static auto Add(Context const& ctx, Value const& a, Value const& b) -> Value
         {
@@ -840,19 +696,12 @@ namespace detail {
         {
             return fn(ctx, a, b);
         }
-        // Skip the scale entirely when v == 1 (exact in IEEE) -- matches AffineEvaluator::emit's identical fast path.
-        // Not just a redundant-copy avoidance: Value::operator* copies then runs operator*=, which loops every term
-        // (FMA-based exact error tracking) even though a v==1 scale changes nothing.
+        // Skip the scale when s == 1 (exact): Value::operator* would otherwise loop over every term.
         static auto Scale(Value value, Scalar s) -> Value { return s == Scalar { 1 } ? std::move(value) : value * s; }
     };
 
-    // Shared per-node dispatch core for the interval/affine mini-evaluators
-    // below, built on the generic EvaluatePostOrder engine (see
-    // postorder_evaluator.hpp). Substitutes each param leaf with the
-    // caller-supplied `args[paramIdx]` (unary callers only ever populate
-    // args[0]; the arity-1 body only ever contains ParamHash(0) leaves, so
-    // args[1] is never dereferenced) via `bindLeaf`; internal nodes go
-    // through the shared n-ary folds and registry dispatch.
+    // Evaluates a body on the generic EvaluatePostOrder engine. Param leaves take `args[paramIdx]`; the rest go
+    // through the policy's folds and registry dispatch.
     template <typename Policy>
     auto EvaluateComposedBody(Operon::Vector<Node> const& bodyNodes, typename Policy::Context const& ctx,
         std::array<typename Policy::Value const*, kMaxComposedFunctionArity> const& args)
@@ -867,8 +716,7 @@ namespace detail {
             if (node.Type == Operon::NodeType::Constant) {
                 return Policy::MakeConstant(ctx, v);
             }
-            // Literal caller-supplied argument, not a fresh domain lookup --
-            // same object-reuse principle as the affine-correlation fix (Fix 1).
+            // the caller's argument itself, not a fresh domain lookup (keeps affine noise symbols shared)
             auto const pIdx = static_cast<std::size_t>(node.HashValue - Operon::BuiltinOpCount);
             return Policy::Scale(*args[pIdx], v);
         };
@@ -878,9 +726,7 @@ namespace detail {
     }
 } // namespace detail
 
-// Builds an IntervalUnaryFn for an *arity-1* composed function, pluggable
-// directly into RegisterUnaryInterval — see detail::EvaluateComposedBody
-// for the shared per-node dispatch.
+// IntervalUnaryFn for an arity-1 composed function, registered through RegisterUnaryInterval.
 inline auto MakeComposedIntervalUnaryFn(Tree const& body) -> IntervalUnaryFn<Operon::Scalar>
 {
     auto const& bodyNodes = body.Nodes();
@@ -892,11 +738,7 @@ inline auto MakeComposedIntervalUnaryFn(Tree const& body) -> IntervalUnaryFn<Ope
     };
 }
 
-// Binary counterpart, pluggable into RegisterBinaryInterval. `argJ` (near
-// outer operand) binds to param[1], `argK` (far outer operand) binds to
-// param[0] — same reversal BindArgIndices/MakeComposedBinarySymbolicDerivRule
-// already established (Tree::Indices enumerates nearest-first, the reverse
-// of textual/formal-parameter order).
+// Binary counterpart: argJ (near) binds to param[1], argK (far) to param[0], as in BindArgIndices.
 inline auto MakeComposedIntervalBinaryFn(Tree const& body) -> IntervalBinaryFn<Operon::Scalar>
 {
     auto const& bodyNodes = body.Nodes();
@@ -908,15 +750,8 @@ inline auto MakeComposedIntervalBinaryFn(Tree const& body) -> IntervalBinaryFn<O
     };
 }
 
-// Builds an AffineUnaryFn for an *arity-1* composed function, pluggable
-// directly into RegisterUnaryAffine. Every op threads the *caller-supplied*
-// affine context (`ctx`, the same one the outer AffineEvaluator instance
-// owns) rather than constructing a fresh one — this is exactly the
-// affine-correlation fix (Fix 1) from the design: reusing the same context
-// means the same param occurrence's affine noise symbols are shared
-// correctly, so e.g. `x - f(x)` for `f(x)=x` encloses to exactly `0`, not
-// `[-w,+w]`. See detail::EvaluateComposedBody for the shared per-node
-// dispatch.
+// AffineUnaryFn for an arity-1 composed function, registered through RegisterUnaryAffine. It threads the caller's
+// affine context so a parameter's noise symbols are shared: `x - f(x)` with f(x)=x encloses exactly 0.
 inline auto MakeComposedAffineUnaryFn(Tree const& body) -> AffineUnaryFn<Operon::Scalar>
 {
     auto const& bodyNodes = body.Nodes();
@@ -929,9 +764,7 @@ inline auto MakeComposedAffineUnaryFn(Tree const& body) -> AffineUnaryFn<Operon:
     };
 }
 
-// Binary counterpart, pluggable into RegisterBinaryAffine — same
-// argJ(near)->param[1], argK(far)->param[0] reversal as
-// MakeComposedIntervalBinaryFn.
+// Binary counterpart, with the same near/far parameter binding as MakeComposedIntervalBinaryFn.
 inline auto MakeComposedAffineBinaryFn(Tree const& body) -> AffineBinaryFn<Operon::Scalar>
 {
     auto const& bodyNodes = body.Nodes();
@@ -944,34 +777,10 @@ inline auto MakeComposedAffineBinaryFn(Tree const& body) -> AffineBinaryFn<Opero
     };
 }
 
-// Ties ParseFunctionBody + every backend derivation above (numeric eval,
-// CPU gradient, symbolic diff, interval, affine) into one call — the
-// orchestrating entry point the individual builder functions were
-// deliberately built to feed into, deferred until now because there was
-// nothing to orchestrate until arity-1 *and* arity-2 support existed for
-// every backend. JIT codegen (asmjit machine code) is not one of the
-// backends registered here — not built for composed functions at all
-// (a tree containing one simply never gets JIT-compiled, verified to
-// degrade gracefully rather than crash — see the composed_function.cpp
-// test suite's `[jit]`-tagged case).
-//
-// Arity is `params.size()` (<= kMaxComposedFunctionArity), not a value the
-// caller supplies independently — `info.Arity` is validated to match
-// rather than trusted as a separate source of truth, since (unlike a
-// hand-written scalar-lambda registration, where arity isn't otherwise
-// derivable) it's always redundant with `params.size()` here.
-//
-// Note on process-wide scope: the preflight duplicate check below (and
-// every backend registry it checks) is a single set of registries shared
-// by the whole process, not scoped to a dataset/GP-run/DispatchTable
-// instance — registering a name here conflicts with *any* other
-// composed/hand-written registration under that name anywhere in the same
-// process, including ones from an unrelated module or test file loaded
-// into the same binary (this is exactly what the preflight check caught
-// during development: a test's "recip" collided with an unrelated,
-// pre-existing hand-written "recip" registration and had to be renamed).
-// Pick names accordingly when composing functions across independently
-// authored code that may end up linked together.
+// Parses `bodyInfix` and registers every backend for the composed function: numeric evaluation and gradient, symbolic
+// diff, interval and affine. JIT is not covered; a tree containing one is never compiled. Arity is params.size() and
+// info.Arity must match. The duplicate check spans process-wide registries, so names must be unique across everything
+// linked into the process.
 template <typename DTable, typename T>
 void RegisterComposedFunction(DTable& dt, PrimitiveSet& pset, FunctionInfo const& info,
     std::span<std::string const> params, std::string_view bodyInfix)
@@ -989,18 +798,8 @@ void RegisterComposedFunction(DTable& dt, PrimitiveSet& pset, FunctionInfo const
     auto const hash = Operon::Hasher {}(info.Name);
     detail::ValidateUserHash(hash, info.Name);
 
-    // Preflight: reject a hash that's already registered *anywhere* before
-    // writing anything, rather than partway through registration.
-    // DispatchTable::RegisterFunction silently overwrites (no write-once
-    // guard), but the symbolic-diff/interval/affine registries all throw
-    // on a duplicate (HashRegistry's write-once contract) — without this
-    // check, calling RegisterComposedFunction twice under the same name
-    // would overwrite the numeric Callable/CallableDiff with the new
-    // body, then throw registering the *next* backend, leaving numeric
-    // eval and symbolic-diff/interval/affine reading two different bodies
-    // for the same hash — a silent-wrong-answer state observable by any
-    // later, unrelated evaluation. Found by review, not anticipated when
-    // this function was first written.
+    // Reject an already-registered hash before writing anything: RegisterFunction overwrites silently while the other
+    // registries throw, which would leave the backends reading different bodies for one hash.
     if (dt.Contains(hash) || pset.Contains(hash) || HasUnarySymbolicDeriv(hash) || HasBinarySymbolicDeriv(hash)
         || HasUnaryInterval<Operon::Scalar>(hash) || HasBinaryInterval<Operon::Scalar>(hash)
         || HasUnaryAffine<Operon::Scalar>(hash) || HasBinaryAffine<Operon::Scalar>(hash)) {
@@ -1019,18 +818,8 @@ void RegisterComposedFunction(DTable& dt, PrimitiveSet& pset, FunctionInfo const
     dt.template RegisterFunction<T>(
         hash, MakeComposedCallable<DTable, T>(dt, body, arity), MakeComposedCallableDiff<DTable, T>(dt, body, arity));
 
-    // arity == 0: no symbolic-diff registration needed (Deriv() already
-    // treats any childless Function node as contributing Zero, no
-    // special-casing required) -- but this is *not* true for interval/
-    // affine: IntervalEvaluator/AffineEvaluator only consult a registry
-    // for Arity == 1 or Arity == 2, so an arity-0 composed function falls
-    // through to their "not yet mapped" throw if ever evaluated under
-    // either. A real, currently-unclosed gap (no zero-argument interval/
-    // affine callable mechanism exists to register into), not something
-    // arity-0 simply doesn't need -- flagged by review, left open rather
-    // than silently mischaracterized as complete. Numeric evaluation and
-    // symbolic diff both work correctly for arity 0; interval/affine
-    // bounding of a tree containing one does not.
+    // Arity 0 needs no symbolic-diff rule, but interval/affine have no zero-argument mechanism: bounding a tree
+    // containing one throws "not yet mapped".
     if (arity == 1) {
         RegisterUnarySymbolicDeriv(hash, MakeComposedUnarySymbolicDerivRule(body));
         RegisterUnaryInterval<Operon::Scalar>(hash, MakeComposedIntervalUnaryFn(body));

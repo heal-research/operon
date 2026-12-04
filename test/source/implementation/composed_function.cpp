@@ -14,7 +14,7 @@
 #include <fmt/format.h>
 
 #include "../operon_test.hpp"
-#include "operon/core/composed_function.hpp"
+#include "operon/interpreter/composed_function.hpp"
 #include "operon/core/dataset.hpp"
 #include "operon/core/dispatch.hpp"
 #include "operon/core/node.hpp"
