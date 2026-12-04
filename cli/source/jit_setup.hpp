@@ -10,9 +10,9 @@
 #include <string>
 #include <string_view>
 
+#include "operon/cache/zobrist.hpp"
 #include "operon/core/dispatch.hpp"
 #include "operon/core/problem.hpp"
-#include "operon/hash/zobrist.hpp"
 #include "operon/operators/evaluator.hpp"
 #include "operon/operators/shape_constrained_evaluator.hpp"
 #include "operon/optimizer/optimizer.hpp"

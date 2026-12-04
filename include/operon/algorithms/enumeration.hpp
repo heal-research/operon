@@ -24,7 +24,7 @@
 #include "operon/algorithms/stoppable.hpp" // for Operon::ReportCallback, StoppableAlgorithm
 #include "operon/core/grammar.hpp"
 #include "operon/core/tree.hpp"
-#include "operon/hash/zobrist.hpp"
+#include "operon/cache/zobrist.hpp"
 #include "operon/information_criteria/minimum_description_length.hpp" // for ParameterDescriptionLength
 #include "operon/operators/evaluator.hpp" // for EvaluatorBase, Individual, detail::ProfileSigma, FitLinearScaling
 #include "operon/operators/local_search.hpp" // for CoefficientOptimizer, OptimizerBase/FitResult/FitFailure fwd decls

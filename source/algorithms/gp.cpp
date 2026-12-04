@@ -21,7 +21,7 @@
 #include "operon/algorithms/phase_timer.hpp"
 #include "operon/core/contracts.hpp" // for ENSURE
 #include "operon/core/types.hpp"
-#include "operon/hash/zobrist.hpp" // for Zobrist::SlotScope
+#include "operon/cache/zobrist.hpp" // for Zobrist::SlotScope
 #include "operon/operators/evaluator.hpp"
 #include "operon/operators/initializer.hpp"
 #include "operon/operators/reinserter.hpp"

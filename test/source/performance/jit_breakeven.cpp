@@ -15,7 +15,7 @@
 #include "operon/core/dataset.hpp"
 #include "operon/core/problem.hpp"
 #include "operon/core/types.hpp"
-#include "operon/hash/zobrist.hpp"
+#include "operon/cache/zobrist.hpp"
 #include "operon/interpreter/interpreter.hpp"
 #include "operon/operators/creator.hpp"
 

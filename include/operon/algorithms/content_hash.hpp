@@ -7,10 +7,11 @@
 
 #include "operon/core/tree.hpp"
 #include "operon/core/types.hpp"
-#include "operon/hash/zobrist.hpp"
 #include "operon/operon_export.hpp"
 
 namespace Operon {
+
+class Zobrist;
 
 // Cheap, position-independent (content-addressed) structural hash for a Tree,
 // intended for subexpression memoization/dedup rather than Zobrist's whole-tree

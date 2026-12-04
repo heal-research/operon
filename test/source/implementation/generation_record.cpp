@@ -23,9 +23,9 @@
 
 #include "final_record.hpp"
 #include "operon/algorithms/generation_record.hpp"
-#include "operon/core/model_digest.hpp"
+#include "operon/cache/zobrist.hpp"
 #include "operon/core/constraint.hpp"
-#include "operon/hash/zobrist.hpp"
+#include "operon/core/model_digest.hpp"
 #include "operon/operators/shape_constrained_evaluator.hpp"
 #include "operon/parser/infix.hpp"
 #include "stop_fixture.hpp"

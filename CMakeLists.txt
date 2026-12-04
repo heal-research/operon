@@ -58,6 +58,8 @@ add_library(
     source/algorithms/probes/population_trace.cpp
     source/algorithms/probes/registry.cpp
     source/algorithms/solution_archive.cpp
+    source/cache/zobrist.cpp
+    source/cache/zobrist_checkpoint.cpp
     source/core/dataset.cpp
     source/core/distance.cpp
     source/core/model_digest.cpp
@@ -70,7 +72,6 @@ add_library(
     source/formatter/postfix.cpp
     source/formatter/tree.cpp
     source/hash/sha256.cpp
-    source/hash/zobrist.cpp
     source/interpreter/affine_evaluator.cpp
     source/interpreter/interpreter.cpp
     source/interpreter/interval_evaluator.cpp

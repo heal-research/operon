@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <vector>
 
+#include "operon/cache/zobrist.hpp"
+
 namespace Operon {
 
 namespace {

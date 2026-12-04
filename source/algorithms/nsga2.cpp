@@ -19,7 +19,7 @@
 #include "operon/core/problem.hpp" // for Problem
 #include "operon/core/range.hpp" // for Range
 #include "operon/core/tree.hpp" // for Tree
-#include "operon/hash/zobrist.hpp" // for Zobrist::SlotScope
+#include "operon/cache/zobrist.hpp" // for Zobrist::SlotScope
 #include "operon/operators/evaluator.hpp" // for ScoreIndividual
 #include "operon/operators/initializer.hpp" // for CoefficientInitializerBase
 #include "operon/operators/non_dominated_sorter.hpp" // for RankSorter

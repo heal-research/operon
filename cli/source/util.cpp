@@ -30,7 +30,8 @@
 #include "operon/core/types.hpp"
 #include "operon/core/version.hpp"
 #include "operon/hash/hash.hpp"
-#include "operon/hash/zobrist.hpp"
+#include "operon/cache/zobrist.hpp"
+#include "operon/cache/zobrist_checkpoint.hpp"
 
 using Operon::BuiltinOp;
 using Operon::NodeType;

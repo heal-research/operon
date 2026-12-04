@@ -5,7 +5,6 @@
 #include "operon/core/node.hpp"
 #include "operon/core/tree.hpp"
 #include "operon/hash/hash.hpp"
-#include "operon/hash/zobrist.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -483,90 +482,42 @@ auto IndividualFromBeve(std::string_view data) -> std::optional<Individual>
 
 // ---- Checkpoint ----
 
-auto ToCacheCheckpoint(ZobristState const& state) -> CacheCheckpoint
+// Checked arithmetic throughout: nothing here trusts a count read from a file.
+auto CacheProblem(CacheCheckpoint const& cache) -> std::string
 {
-    CacheCheckpoint cache;
-    cache.TableFingerprint = state.TableFingerprint;
-    cache.Clock = state.Clock;
-    cache.MaxAge = state.MaxAge;
-    cache.Visibility = static_cast<uint8_t>(state.Visibility);
-    cache.Keys.reserve(state.Entries.size());
-    cache.InsertGenerations.reserve(state.Entries.size());
-    cache.Lengths.reserve(state.Entries.size());
-    for (auto const& entry : state.Entries) {
-        cache.Keys.push_back(entry.Key);
-        cache.InsertGenerations.push_back(entry.InsertGeneration);
-        if (entry.Value.size() > std::numeric_limits<uint32_t>::max()) {
-            throw std::length_error("a cache entry has more fitness values than a checkpoint can store");
-        }
-        cache.Lengths.push_back(static_cast<uint32_t>(entry.Value.size()));
-        cache.Values.insert(cache.Values.end(), entry.Value.begin(), entry.Value.end());
+    auto const n = cache.Keys.size();
+    if (cache.InsertGenerations.size() != n || cache.Lengths.size() != n) {
+        return "the cache arrays have different lengths";
     }
-    return cache;
-}
-
-namespace {
-    // Empty if the arrays of `cache` are consistent, else the reason. Checked arithmetic throughout: nothing here
-    // trusts a count read from a file.
-    auto CacheProblem(CacheCheckpoint const& cache) -> std::string
-    {
-        auto const n = cache.Keys.size();
-        if (cache.InsertGenerations.size() != n || cache.Lengths.size() != n) {
-            return "the cache arrays have different lengths";
-        }
-        if (n > MaxCheckpointCacheEntries) {
-            return "the cache has more entries than a checkpoint can hold";
-        }
-        if (cache.Visibility > 1) {
-            return "unknown cache visibility";
-        }
-        if (cache.MaxAge > std::numeric_limits<std::size_t>::max()) {
-            return "the maximum cache entry age is not representable";
-        }
-        std::uint64_t total = 0;
-        for (std::size_t i = 0; i < n; ++i) {
-            if (cache.Lengths[i] == 0) {
-                return "a cache entry has no fitness values";
-            }
-            if (cache.Lengths[i] > MaxCheckpointObjectives) {
-                return "a cache entry has more fitness values than a checkpoint can hold";
-            }
-            if (total > std::numeric_limits<std::uint64_t>::max() - cache.Lengths[i]) {
-                return "the cache entry lengths overflow";
-            }
-            total += cache.Lengths[i];
-            if (i > 0 && cache.Keys[i] <= cache.Keys[i - 1]) {
-                return "the cache keys are not strictly ascending";
-            }
-        }
-        if (total != cache.Values.size()) {
-            return "the cache entry lengths do not add up to the number of fitness values";
-        }
-        return {};
+    if (n > MaxCheckpointCacheEntries) {
+        return "the cache has more entries than a checkpoint can hold";
     }
-} // anonymous namespace
-
-auto ToZobristState(CacheCheckpoint const& cache) -> ZobristState
-{
-    if (auto const problem = CacheProblem(cache); !problem.empty()) {
-        throw std::invalid_argument(problem);
+    if (cache.Visibility > 1) {
+        return "unknown cache visibility";
     }
-    ZobristState state;
-    state.TableFingerprint = cache.TableFingerprint;
-    state.Clock = cache.Clock;
-    state.MaxAge = static_cast<std::size_t>(cache.MaxAge);
-    state.Visibility = static_cast<CacheVisibility>(cache.Visibility);
-    state.Entries.reserve(cache.Keys.size());
-    std::size_t offset = 0; // within bounds: the lengths were checked to add up to Values.size()
-    for (std::size_t i = 0; i < cache.Keys.size(); ++i) {
-        auto const first = cache.Values.begin() + static_cast<std::ptrdiff_t>(offset);
-        offset += cache.Lengths[i];
-        state.Entries.push_back({ .Key = static_cast<Operon::Hash>(cache.Keys[i]),
-            .InsertGeneration = cache.InsertGenerations[i],
-            .Value
-            = Operon::Vector<Operon::Scalar>(first, cache.Values.begin() + static_cast<std::ptrdiff_t>(offset)) });
+    if (cache.MaxAge > std::numeric_limits<std::size_t>::max()) {
+        return "the maximum cache entry age is not representable";
     }
-    return state;
+    std::uint64_t total = 0;
+    for (std::size_t i = 0; i < n; ++i) {
+        if (cache.Lengths[i] == 0) {
+            return "a cache entry has no fitness values";
+        }
+        if (cache.Lengths[i] > MaxCheckpointObjectives) {
+            return "a cache entry has more fitness values than a checkpoint can hold";
+        }
+        if (total > std::numeric_limits<std::uint64_t>::max() - cache.Lengths[i]) {
+            return "the cache entry lengths overflow";
+        }
+        total += cache.Lengths[i];
+        if (i > 0 && cache.Keys[i] <= cache.Keys[i - 1]) {
+            return "the cache keys are not strictly ascending";
+        }
+    }
+    if (total != cache.Values.size()) {
+        return "the cache entry lengths do not add up to the number of fitness values";
+    }
+    return {};
 }
 
 namespace {

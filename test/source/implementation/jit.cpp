@@ -19,7 +19,7 @@
 #include "operon/core/pset.hpp"
 #include "operon/core/tree_diff.hpp"
 #include "operon/core/types.hpp"
-#include "operon/hash/zobrist.hpp"
+#include "operon/cache/zobrist.hpp"
 #include "operon/interpreter/backend/jit/jit_compiler.hpp"
 #include "operon/interpreter/backend/jit/jit_evaluator.hpp"
 #include "operon/interpreter/interpreter.hpp"
