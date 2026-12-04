@@ -59,6 +59,7 @@ add_library(
     source/algorithms/solution_archive.cpp
     source/core/dataset.cpp
     source/core/distance.cpp
+    source/core/model_digest.cpp
     source/core/serialization.cpp
     source/core/tree_diff.cpp
     source/core/version.cpp
@@ -68,7 +69,6 @@ add_library(
     source/formatter/postfix.cpp
     source/formatter/tree.cpp
     source/hash/content_hash.cpp
-    source/hash/model_ref.cpp
     source/hash/sha256.cpp
     source/hash/zobrist.cpp
     source/interpreter/affine_evaluator.cpp

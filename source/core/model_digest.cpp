@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright 2019-2025 Heal Research
 // SPDX-FileCopyrightText: Copyright 2025-present Bogdan Burlacu and contributors
 
-#include "operon/hash/model_ref.hpp"
+#include "operon/core/model_digest.hpp"
 
 #include <fmt/format.h>
 
@@ -42,6 +42,6 @@ auto ModelSerialization(Operon::Tree const& tree) -> std::string
     return out;
 }
 
-auto ModelRef(Operon::Tree const& tree) -> std::string { return Sha256Hex(ModelSerialization(tree)); }
+auto ModelDigest(Operon::Tree const& tree) -> std::string { return Sha256Hex(ModelSerialization(tree)); }
 
 } // namespace Operon

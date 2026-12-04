@@ -46,7 +46,7 @@ written by earlier versions still validate).
 
 `operon_gp` and `operon_nsgp` write these, with the final counters read after `Run()` returns (the evaluation limit
 is `GeneticAlgorithmConfig::Evaluations`) and
-the final model's `ModelRef` (SHA-256 of `ModelSerialization`), as an `operon.final` JSON document with
+the final model's `ModelDigest` (SHA-256 of `ModelSerialization`), as an `operon.final` JSON document with
 `--final-json PATH --run-id ID --attempt-id UUID`. The file is published atomically (a flushed temporary sibling
 replaces any existing file in one step; POSIX `rename` plus directory `fsync`, Windows `MoveFileExW` with
 `MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH`), also when the run fails

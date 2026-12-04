@@ -23,8 +23,8 @@
 
 #include "final_record.hpp"
 #include "operon/algorithms/generation_record.hpp"
+#include "operon/core/model_digest.hpp"
 #include "operon/core/constraint.hpp"
-#include "operon/hash/model_ref.hpp"
 #include "operon/hash/zobrist.hpp"
 #include "operon/operators/shape_constrained_evaluator.hpp"
 #include "operon/parser/infix.hpp"
@@ -217,7 +217,7 @@ TEST_CASE("generation model sidecar emits only changed lossless objects", "[gene
 {
     RecordingFixture f("models");
     GenerationRecorder recorder(f.Options);
-    auto const ref = ModelRef(f.Gp->Parents()[0].Genotype);
+    auto const ref = ModelDigest(f.Gp->Parents()[0].Genotype);
     f.Write(recorder);
     f.Write(recorder);
     f.Gp->Parents()[0].Genotype = InfixParser::ParseOrThrow("X1 + 0.100000001", f.Ds);

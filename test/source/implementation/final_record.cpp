@@ -26,7 +26,7 @@
 
 #include "operon/algorithms/stop_reason.hpp"
 #include "operon/core/dataset.hpp"
-#include "operon/hash/model_ref.hpp"
+#include "operon/core/model_digest.hpp"
 #include "operon/hash/sha256.hpp"
 #include "operon/parser/infix.hpp"
 
@@ -313,8 +313,8 @@ TEST_CASE("FinalRun writes the record of a finished run", "[final-record]")
         CHECK(calls == StopFixture::PopSize * 4); // initialization + three generations
         CHECK(Contains(text, "\"evaluator_calls\":" + std::to_string(calls)));
         CHECK(Contains(text, "\"consumed\":" + std::to_string(residual + jacobian)));
-        CHECK(Contains(
-            text, "\"model_ref\":\"" + Operon::ModelRef(Operon::InfixParser::ParseOrThrow("X1 * 2", fix.Ds)) + "\""));
+        CHECK(Contains(text,
+            "\"model_ref\":\"" + Operon::ModelDigest(Operon::InfixParser::ParseOrThrow("X1 * 2", fix.Ds)) + "\""));
         CHECK(Contains(text, R"("front_ref":null,"segments":[],"record_count":0)"));
     }
 
@@ -707,21 +707,21 @@ TEST_CASE("A signal that arrives before the run is forwarded once there is a tar
     CHECK(Operon::Cli::StopSignals::Received() == 0);
 }
 
-TEST_CASE("ModelRef identifies a model by every node and coefficient", "[sha256][model-ref]")
+TEST_CASE("ModelDigest identifies a model by every node and coefficient", "[sha256][model-digest]")
 {
     auto ds = MakeDataset();
     auto tree = Operon::InfixParser::ParseOrThrow("X1 * 2 + 0.5", ds);
-    auto const ref = Operon::ModelRef(tree);
+    auto const ref = Operon::ModelDigest(tree);
     CHECK(ref.size() == 64);
-    CHECK(ref == Operon::ModelRef(Operon::InfixParser::ParseOrThrow("X1 * 2 + 0.5", ds)));
+    CHECK(ref == Operon::ModelDigest(Operon::InfixParser::ParseOrThrow("X1 * 2 + 0.5", ds)));
     CHECK(ref == Operon::Sha256Hex(Operon::ModelSerialization(tree)));
     CHECK(Operon::ModelSerialization(tree).starts_with("operon.model.v1\nnodes "));
 
     SECTION("a different structure, symbol or coefficient changes it")
     {
-        CHECK(ref != Operon::ModelRef(Operon::InfixParser::ParseOrThrow("X1 * 2 - 0.5", ds)));
-        CHECK(ref != Operon::ModelRef(Operon::InfixParser::ParseOrThrow("X1 * 2", ds)));
-        CHECK(ref != Operon::ModelRef(Operon::InfixParser::ParseOrThrow("X1 * 2 + 0.5000001", ds)));
+        CHECK(ref != Operon::ModelDigest(Operon::InfixParser::ParseOrThrow("X1 * 2 - 0.5", ds)));
+        CHECK(ref != Operon::ModelDigest(Operon::InfixParser::ParseOrThrow("X1 * 2", ds)));
+        CHECK(ref != Operon::ModelDigest(Operon::InfixParser::ParseOrThrow("X1 * 2 + 0.5000001", ds)));
     }
 
     SECTION("the last bit of a coefficient matters")
@@ -733,14 +733,14 @@ TEST_CASE("ModelRef identifies a model by every node and coefficient", "[sha256]
                 break;
             }
         }
-        CHECK(ref != Operon::ModelRef(changed));
+        CHECK(ref != Operon::ModelDigest(changed));
     }
 
     SECTION("enabled and optimize flags matter")
     {
         auto changed = tree;
         changed.Nodes().front().Optimize = !changed.Nodes().front().Optimize;
-        CHECK(ref != Operon::ModelRef(changed));
+        CHECK(ref != Operon::ModelDigest(changed));
     }
 }
 

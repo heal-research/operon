@@ -24,7 +24,7 @@
 #endif
 
 #include "operon/algorithms/phase_timer.hpp"
-#include "operon/hash/model_ref.hpp"
+#include "operon/core/model_digest.hpp"
 #include "operon/operators/shape_constrained_evaluator.hpp"
 
 namespace Operon {
