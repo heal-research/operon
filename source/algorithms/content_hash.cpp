@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright 2019-2025 Heal Research
 // SPDX-FileCopyrightText: Copyright 2025-present Bogdan Burlacu and contributors
 
-#include "operon/hash/content_hash.hpp"
+#include "operon/algorithms/content_hash.hpp"
 
 #include <algorithm>
 #include <vector>

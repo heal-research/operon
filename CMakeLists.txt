@@ -47,6 +47,7 @@ endif()
 
 add_library(
     operon_operon
+    source/algorithms/content_hash.cpp
     source/algorithms/domain_pruning.cpp
     source/algorithms/enumeration.cpp
     source/algorithms/gp.cpp
@@ -68,7 +69,6 @@ add_library(
     source/formatter/infix.cpp
     source/formatter/postfix.cpp
     source/formatter/tree.cpp
-    source/hash/content_hash.cpp
     source/hash/sha256.cpp
     source/hash/zobrist.cpp
     source/interpreter/affine_evaluator.cpp
