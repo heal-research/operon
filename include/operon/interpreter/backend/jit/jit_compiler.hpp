@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "operon/core/hash_registry.hpp"
+#include "operon/core/range.hpp"
 #include "operon/core/tree.hpp"
 #include "operon/core/tree_diff.hpp"
 #include "operon/core/types.hpp"
@@ -96,6 +97,13 @@ inline auto VarOrder(Operon::Tree const& tree) -> std::vector<Operon::Hash>
         }
     }
     return order;
+}
+
+// The kernels read round-up-to-8 rows from each column pointer, which is the padded column's base plus range.Start().
+// A dataset pads only the whole column, so a range ending near the column's end cannot be served by a kernel.
+inline auto RangeFitsPaddedColumns(Operon::Range range, std::size_t paddedRows) -> bool
+{
+    return range.Start() + ((range.Size() + 7U) & ~std::size_t { 7U }) <= paddedRows;
 }
 
 // Holds one or both compiled functions for a single structural hash.

@@ -378,6 +378,70 @@ TEST_CASE("JitEvaluator correctness", "[jit][evaluator]")
     }
 }
 
+// The kernels read round-up-to-8 rows from each column's base plus range.Start(), but a dataset pads only the whole
+// column: a range that ends at the padded end cannot be served by a kernel.
+TEST_CASE("JIT kernels are used only on ranges the padded columns can serve", "[jit][evaluator][padding]")
+{
+    SECTION("the readable-extent rule")
+    {
+        CHECK(JIT::RangeFitsPaddedColumns(Range { 0, 5 }, 8));
+        CHECK(JIT::RangeFitsPaddedColumns(Range { 0, 64 }, 64));
+        CHECK(JIT::RangeFitsPaddedColumns(Range { 8, 64 }, 64));
+        CHECK_FALSE(JIT::RangeFitsPaddedColumns(Range { 1, 64 }, 64));
+        CHECK_FALSE(JIT::RangeFitsPaddedColumns(Range { 4, 8 }, 8));
+    }
+
+    // 64 rows pad to exactly 64 floats per column.
+    std::vector<std::vector<Scalar>> cols(2, std::vector<Scalar>(64));
+    for (auto i = 0; i < 64; ++i) {
+        cols[0][i] = static_cast<Scalar>(i) * Scalar { 0.1 };
+        cols[1][i] = (Scalar { 2 } * cols[0][i]) + Scalar { 1 };
+    }
+    Dataset ds { cols };
+    auto const x = ds.GetVariable("X1").value().Hash;
+
+    auto const run = [&](Range range) {
+        Problem problem { &ds };
+        problem.SetTarget("X2");
+        problem.SetTrainingRange(range);
+        problem.SetInputs(std::vector<Operon::Hash> { x });
+
+        RandomGenerator rng(1234);
+        JIT::JitZobrist zobrist(rng, /*maxLength=*/50, problem.GetInputs());
+        DTable dtable;
+        Evaluator<DTable> refEval(&problem, &dtable, MSE {});
+        JIT::JitEvaluator jitEval(&problem, &zobrist, MSE {});
+
+        Individual refInd(1);
+        Individual jitInd(1);
+        refInd.Genotype = InfixParser::ParseOrThrow("X1 * 1.5 + 0.5", ds);
+        jitInd.Genotype = refInd.Genotype;
+        auto const refFit = refEval(rng, refInd)[0];
+        auto const jitFit = jitEval(rng, jitInd)[0];
+        CHECK(jitFit == Catch::Approx(refFit).epsilon(1e-3F));
+        auto const compiled = jitEval.CompileSuccesses();
+
+        JitLevenbergMarquardtOptimizer<DTable> optimizer { &dtable, &problem, &jitEval };
+        optimizer.SetIterations(10);
+        CHECK(optimizer.Optimize(rng, refInd.Genotype).has_value());
+        return std::pair { compiled, jitEval.CompileSuccesses() };
+    };
+
+    SECTION("a range inside the padded extent is compiled for evaluation and for fitting")
+    {
+        auto const [evaluated, fitted] = run(Range { 0, 64 });
+        CHECK(evaluated == 1);
+        CHECK(fitted == 1);
+    }
+
+    SECTION("a range that needs more than the padded extent runs on the interpreter")
+    {
+        auto const [evaluated, fitted] = run(Range { 1, 64 });
+        CHECK(evaluated == 0);
+        CHECK(fitted == 0);
+    }
+}
+
 // JitEvaluator is an Evaluator<ScalarDispatch> overriding only the prediction step: scoring and the scaling fit
 // policy are the interpreter evaluator's own, and a ShapeConstrainedValueEvaluator certifies either backend
 // identically in one pass.
