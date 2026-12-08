@@ -45,59 +45,99 @@ namespace {
 
 } // namespace
 
-auto SelectParetoFront(Operon::Span<Individual const> population, NondominatedSorterBase const& sorter,
-    Operon::Scalar eps) -> std::vector<Individual const*>
+auto ExactParetoFront(Operon::Span<Individual const> population, NondominatedSorterBase const& sorter)
+    -> std::vector<Individual const*>
 {
-    // Rank is relative to the last sorted population, not necessarily the retained parents.
-    // Group epsilon-equivalent individuals before ranking; dominance semantics depend on the sorter.
+    // Stored Rank/Distance describe the last sorted population (parents + offspring), not the retained parents, so
+    // only Fitness is used. Identical vectors are collapsed for the sorter (it requires a sorted, duplicate-free
+    // input) and expanded again for the members of the first front.
     std::vector<size_t> order(population.size());
     std::iota(order.begin(), order.end(), size_t { 0 });
     std::ranges::stable_sort(order, [&](size_t a, size_t b) -> bool {
         return std::ranges::lexicographical_compare(population[a].Fitness, population[b].Fitness);
     });
-    std::vector<size_t> unique;
-    unique.reserve(order.size());
-    for (auto i = order.begin(); i < order.end();) {
-        unique.push_back(*i);
-        auto j = i + 1;
-        while (j < order.end() && Operon::Equal {}(population[*i].Fitness, population[*j].Fitness, eps)) {
-            ++j;
+    std::vector<size_t> groupBegin; // positions in `order` where a new identical-fitness group starts
+    for (auto i = 0UL; i < order.size(); ++i) {
+        if (i == 0 || !std::ranges::equal(population[order[i - 1]].Fitness, population[order[i]].Fitness)) {
+            groupBegin.push_back(i);
         }
-        i = j;
     }
     std::vector<Individual const*> front;
-    if (unique.empty()) {
+    if (groupBegin.empty()) {
         return front;
     }
     Operon::Vector<Individual> fitnessOnly;
-    fitnessOnly.reserve(unique.size());
-    for (auto const i : unique) {
+    fitnessOnly.reserve(groupBegin.size());
+    for (auto const b : groupBegin) {
         Individual ind;
-        ind.Fitness = population[i].Fitness;
+        ind.Fitness = population[order[b]].Fitness;
         fitnessOnly.push_back(std::move(ind));
     }
-    auto const fronts = sorter(Operon::Span<Individual const> { fitnessOnly.data(), fitnessOnly.size() }, eps);
+    auto const fronts
+        = sorter(Operon::Span<Individual const> { fitnessOnly.data(), fitnessOnly.size() }, Operon::Scalar { 0 });
     if (fronts.empty()) {
         return front;
     }
     std::vector<size_t> members(fronts.front().begin(), fronts.front().end());
     std::ranges::sort(members);
-    for (auto const m : members) {
-        front.push_back(&population[unique[m]]);
+    for (auto const g : members) {
+        auto const end = g + 1 < groupBegin.size() ? groupBegin[g + 1] : order.size();
+        for (auto i = groupBegin[g]; i < end; ++i) {
+            front.push_back(&population[order[i]]);
+        }
     }
-    return front; // ordered lexicographically by fitness, i.e. by the first objective
+    return front;
 }
 
-auto WriteParetoFront(std::string const& path, Operon::Span<Individual const> population, ScalarDispatch const& dtable,
-    Problem const& problem, NondominatedSorterBase const& sorter, Operon::Scalar eps) -> void
+auto SelectModel(std::vector<Individual const*> const& front, ModelCriterion const& criterion) -> Individual const*
+{
+    Individual const* best { nullptr };
+    auto bestValue = std::numeric_limits<Operon::Scalar>::quiet_NaN();
+    for (auto const* ind : front) {
+        auto const value = criterion(*ind);
+        auto const finite = std::isfinite(value);
+        auto const tie = value == bestValue || (std::isnan(value) && std::isnan(bestValue));
+        auto const better = best == nullptr
+            || (finite != std::isfinite(bestValue) ? finite : (value < bestValue || (tie && ind < best)));
+        if (better) {
+            best = ind;
+            bestValue = value;
+        }
+    }
+    return best;
+}
+
+auto ThinParetoFront(std::vector<Individual const*> const& front, Individual const* keep, Operon::Scalar eps)
+    -> std::vector<Individual const*>
+{
+    if (!(eps > 0)) {
+        return front;
+    }
+    auto sorted = front;
+    std::ranges::stable_sort(sorted, [](Individual const* a, Individual const* b) -> bool {
+        return std::ranges::lexicographical_compare(a->Fitness, b->Fitness);
+    });
+    std::vector<Individual const*> thinned;
+    thinned.reserve(sorted.size());
+    for (auto i = sorted.begin(); i < sorted.end();) {
+        auto j = i + 1;
+        while (j < sorted.end() && Operon::Equal {}((*i)->Fitness, (*j)->Fitness, eps)) {
+            ++j;
+        }
+        thinned.push_back(std::find(i, j, keep) != j ? keep : *i);
+        i = j;
+    }
+    return thinned;
+}
+
+auto WriteParetoFront(std::string const& path, std::vector<Individual const*> const& front,
+    ScalarDispatch const& dtable, Problem const& problem) -> void
 {
     auto const* ds = problem.GetDataset();
     auto const trainRange = problem.TrainingRange();
     auto const testRange = problem.TestRange();
     auto const targetTrain = problem.TargetValues(trainRange);
     auto const targetTest = problem.TargetValues(testRange);
-
-    auto const front = SelectParetoFront(population, sorter, eps);
 
     auto jsonNum = [](double v) -> std::string {
         if (!std::isfinite(v)) {
@@ -135,6 +175,8 @@ auto WriteParetoFront(std::string const& path, Operon::Span<Individual const> po
             scaling->ApplyInPlace(Operon::Span<Operon::Scalar> { estimTrain });
             scaling->ApplyInPlace(Operon::Span<Operon::Scalar> { estimTest });
         }
+        // the expression is the fitted model that the metrics below describe and that operon_nsgp prints
+        auto const shown = scaling ? scaling->Materialize(ind->Genotype) : ind->Genotype;
 
         auto const r2Train = -R2 {}(estimTrain, targetTrain);
         auto const r2Test = -R2 {}(estimTest, targetTest);
@@ -203,7 +245,7 @@ auto WriteParetoFront(std::string const& path, Operon::Span<Individual const> po
                   "   \"nmse_train\": {}, \"nmse_test\": {},\n"
                   "   \"mae_train\": {}, \"mae_test\": {},\n"
                   "   \"mdl\": {}, \"fbf\": {}}}",
-            i, EscapeJson(fmt::format("{:infix:roundtrip}", Fmt::TreeFormatArgs { ind->Genotype, *ds })),
+            i, EscapeJson(fmt::format("{:infix:roundtrip}", Fmt::TreeFormatArgs { shown, *ds })),
             ind->Genotype.AdjustedLength(), static_cast<size_t>(k), objArr, jsonNum(r2Train), jsonNum(r2Test),
             jsonNum(mseTrain), jsonNum(mseTest), jsonNum(nmseTrain), jsonNum(nmseTest), jsonNum(maeTrain),
             jsonNum(maeTest), jsonNum(mdl), jsonNum(fbf));

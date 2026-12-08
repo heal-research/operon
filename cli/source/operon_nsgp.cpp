@@ -17,6 +17,7 @@
 #include <unordered_map>
 
 #include "operon/algorithms/nsga2.hpp"
+#include "operon/core/contracts.hpp"
 #include "operon/core/problem.hpp"
 #include "operon/core/version.hpp"
 #include "operon/formatter/formatter.hpp"
@@ -29,6 +30,7 @@
 #include "operon/operators/evaluator.hpp"
 #include "operon/operators/generator.hpp"
 #include "operon/operators/initializer.hpp"
+#include "operon/operators/linear_scaling.hpp"
 #include "operon/operators/mutation.hpp"
 #include "operon/operators/non_dominated_sorter.hpp"
 #include "operon/operators/reinserter.hpp"
@@ -53,21 +55,29 @@
 
 namespace {
 template <typename EvaluatorType>
-auto FrontSelect(EvaluatorType const& eval, Operon::Span<Operon::Individual const> pop) -> Operon::Individual
+auto MakeCriterion(std::shared_ptr<EvaluatorType> eval) -> Operon::ModelCriterion
 {
-    Operon::RandomGenerator rng(0);
-    std::vector<Operon::Scalar> buf(eval.GetProblem()->TrainingRange().Size());
-    auto span = Operon::Span<Operon::Scalar> { buf.data(), buf.size() };
+    auto const trainSize = eval->GetProblem()->TrainingRange().Size();
+    return [eval = std::move(eval), rng = Operon::RandomGenerator(0), buf = std::vector<Operon::Scalar>(trainSize)](
+               Operon::Individual const& ind) mutable -> Operon::Scalar {
+        return (*eval)(rng, ind, Operon::Span<Operon::Scalar> { buf.data(), buf.size() })[0];
+    };
+}
 
+// Per-generation progress report: the best member under `criterion` among the individuals whose stored Rank is 0
+// (ranks refer to the last sorted population, so this is an inexpensive approximation of the retained front).
+auto FrontSelect(Operon::ModelCriterion const& criterion, Operon::Span<Operon::Individual const> pop)
+    -> Operon::Individual
+{
     Operon::Individual const* best { nullptr };
     auto bestVal = std::numeric_limits<Operon::Scalar>::max();
     for (auto const& ind : pop) {
         if (ind.Rank != 0) {
             continue;
         }
-        auto r = eval(rng, ind, span);
-        if (!best || r[0] < bestVal) {
-            bestVal = r[0];
+        auto const r = criterion(ind);
+        if (!best || r < bestVal) {
+            bestVal = r;
             best = &ind;
         }
     }
@@ -437,33 +447,37 @@ auto RunNsgp(cxxopts::ParseResult const& result, Operon::Cli::FinalRun& finalRun
         Operon::Cli::FinalRun::Watch const watch { finalRun, gp };
 
         Operon::ModelSelectorFn modelSelector;
+        Operon::ModelCriterion criterion = [](Operon::Individual const& ind) -> Operon::Scalar { return ind[0]; };
         auto const modelSelection = result["model-selection"].as<std::string>();
         if (modelSelection != "obj0") {
             using DTable = decltype(dtable);
             if (modelSelection == "mdl") {
                 auto const& lik = result["mdl-likelihood"].as<std::string>();
                 if (lik == "gaussian") {
-                    auto eval = std::make_shared<
+                    criterion = MakeCriterion(std::make_shared<
                         Operon::MinimumDescriptionLengthEvaluator<DTable, Operon::GaussianLikelihood<Operon::Scalar>>>(
-                        &problem, &dtable);
-                    modelSelector = [eval](auto pop) { return FrontSelect(*eval, pop); };
+                        &problem, &dtable));
                 } else if (lik == "poisson") {
-                    auto eval = std::make_shared<
+                    criterion = MakeCriterion(std::make_shared<
                         Operon::MinimumDescriptionLengthEvaluator<DTable, Operon::PoissonLikelihood<Operon::Scalar>>>(
-                        &problem, &dtable);
-                    modelSelector = [eval](auto pop) { return FrontSelect(*eval, pop); };
+                        &problem, &dtable));
                 } else {
                     throw std::runtime_error(fmt::format("unknown mdl-likelihood: {}", lik));
                 }
             } else if (modelSelection == "bic") {
-                auto eval = std::make_shared<Operon::BayesianInformationCriterionEvaluator<DTable>>(&problem, &dtable);
-                modelSelector = [eval](auto pop) { return FrontSelect(*eval, pop); };
+                criterion = MakeCriterion(
+                    std::make_shared<Operon::BayesianInformationCriterionEvaluator<DTable>>(&problem, &dtable));
             } else if (modelSelection == "aic") {
-                auto eval = std::make_shared<Operon::AkaikeInformationCriterionEvaluator<DTable>>(&problem, &dtable);
-                modelSelector = [eval](auto pop) { return FrontSelect(*eval, pop); };
+                criterion = MakeCriterion(
+                    std::make_shared<Operon::AkaikeInformationCriterionEvaluator<DTable>>(&problem, &dtable));
             } else {
                 throw std::runtime_error(fmt::format("unknown model-selection criterion: {}", modelSelection));
             }
+            // per-generation report: cheap search-rank candidates (stored Rank 0); the final model is not chosen
+            // from them
+            modelSelector = [criterion](Operon::Span<Operon::Individual const> pop) -> Operon::Individual {
+                return FrontSelect(criterion, pop);
+            };
         }
 
         std::unique_ptr<Operon::Evaluator<decltype(dtable)>> reporterEvalStorage;
@@ -514,7 +528,17 @@ auto RunNsgp(cxxopts::ParseResult const& result, Operon::Cli::FinalRun& finalRun
         }
         Operon::MaybeSaveCheckpoint(gp, random, result, fingerprint, /*force=*/true);
         jitReport();
-        auto best = reporter.GetBest();
+        // The final model is selected once from the exact Pareto front of the retained parents (not from the
+        // search-rank candidates of the per-generation report), by the same criterion as the report.
+        auto const retainedParents = gp.Parents();
+        auto const exactFront = Operon::ExactParetoFront(retainedParents, *sorterPtr);
+        auto const* selected = Operon::SelectModel(exactFront, criterion);
+        ENSURE(selected != nullptr);
+        auto best = *selected;
+        if (auto const scaling
+            = Operon::FitLinearScaling(best.Genotype, problem, dtable, problem.TrainingRange())) {
+            best.Genotype = scaling->Materialize(std::move(best.Genotype));
+        }
         if (shapeEvaluator != nullptr) {
             // Same rationale as operon_gp.cpp: hard-reject (or a penalty/extra-
             // objective run that never drove violation to zero) can still
@@ -537,8 +561,9 @@ auto RunNsgp(cxxopts::ParseResult const& result, Operon::Cli::FinalRun& finalRun
                 : (std::filesystem::path(result["generation-log"].as<std::string>()) / "pareto-front.json.txt")
                       .string();
             try {
-                Operon::WriteParetoFront(
-                    paretoPath, gp.Parents(), dtable, problem, *sorterPtr, static_cast<Operon::Scalar>(config.Epsilon));
+                Operon::WriteParetoFront(paretoPath,
+                    Operon::ThinParetoFront(exactFront, selected, static_cast<Operon::Scalar>(config.Epsilon)), dtable,
+                    problem);
                 finalRun.SetFrontRef(Operon::Sha256FileHex(paretoPath));
             } catch (...) {
                 finalRun.MarkInstrumentationError();
