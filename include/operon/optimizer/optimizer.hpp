@@ -378,9 +378,13 @@ template <typename DTable, bool JacobianOnly = false> struct JitLevenbergMarquar
                 std::move(diag));
         }
 
-        JIT::CompileMeta const* meta = jitEval_->GetOrCompileJacobian(tree);
-        if (!JacobianOnly && (!meta || !meta->fn)) {
-            meta = jitEval_->GetOrCompile(tree);
+        // A range the padded columns cannot serve (JIT::RangeFitsPaddedColumns) is fitted by the interpreter.
+        JIT::CompileMeta const* meta = nullptr;
+        if (JIT::RangeFitsPaddedColumns(range, static_cast<std::size_t>(dataset->PaddedRows()))) {
+            meta = jitEval_->GetOrCompileJacobian(tree);
+            if (!JacobianOnly && (!meta || !meta->fn)) {
+                meta = jitEval_->GetOrCompile(tree);
+            }
         }
 
         bool const hasFn = meta && meta->fn;

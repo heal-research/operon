@@ -157,7 +157,10 @@ auto JitEvaluator::Predict(Individual const& ind, Span<Scalar> values) const -> 
     auto const range = problem->TrainingRange();
     auto const& tree = ind.Genotype;
     auto const hash = zobrist_->ComputeHash(tree);
-    auto const* compiled = GetOrCompile(tree, hash);
+    // A range the padded columns cannot serve (RangeFitsPaddedColumns) is evaluated by the interpreter.
+    auto const* compiled = RangeFitsPaddedColumns(range, static_cast<std::size_t>(dataset->PaddedRows()))
+        ? GetOrCompile(tree, hash)
+        : nullptr;
 
     ENSURE(values.size() == range.Size());
 
