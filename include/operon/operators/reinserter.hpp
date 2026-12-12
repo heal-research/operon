@@ -42,9 +42,9 @@ public:
         Combine(random, pop.subspan(elites), pool);
     }
 
-    inline void Sort(Operon::Span<Individual> inds) const { std::stable_sort(inds.begin(), inds.end(), comp_); }
+    void Sort(Operon::Span<Individual> inds) const { std::stable_sort(inds.begin(), inds.end(), comp_); }
 
-    [[nodiscard]] inline auto Compare(Individual const& lhs, Individual const& rhs) const -> bool
+    [[nodiscard]] auto Compare(Individual const& lhs, Individual const& rhs) const -> bool
     {
         return comp_(lhs, rhs);
     }
@@ -78,16 +78,21 @@ protected:
         Sort(pop);
         Sort(pool);
 
-        // merge the best individuals from pop+pool into pop
+        // Both ranges are sorted, so the best |pop| individuals of pop+pool are the best (|pop| - k) of pop and the
+        // best k of pool for a unique k. Count k with a merge walk (pop wins ties, so incumbents are kept), then swap
+        // the first k pool individuals over the worst k of pop. A displaced pop member comes after every kept
+        // individual in the tie-broken merge order, so it is never a keeper.
         size_t i = 0;
         size_t j = 0;
-        while (i < pool.size() && j < pop.size()) {
-            if (Compare(pool[i], pop[j])) {
-                std::swap(pool[i], pop[j]);
+        for (auto kept = pop.size(); kept > 0; --kept) {
+            if (i < pool.size() && Compare(pool[i], pop[j])) {
                 ++i;
+            } else {
+                ++j;
             }
-            ++j;
         }
+        auto const k = static_cast<std::ptrdiff_t>(i);
+        std::swap_ranges(pool.begin(), pool.begin() + k, pop.end() - k);
     }
 };
 

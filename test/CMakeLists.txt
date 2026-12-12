@@ -47,6 +47,7 @@ add_executable(operon_test
     source/implementation/enumeration.cpp
     source/implementation/grammar.cpp
     source/implementation/hashing.cpp
+    source/implementation/reinserter.cpp
     source/implementation/zobrist.cpp
     source/implementation/infix_parser.cpp
     source/implementation/initialization.cpp
