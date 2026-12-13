@@ -236,9 +236,14 @@ auto InitOptions(std::string const& name, std::string const& desc, int width) ->
         cxxopts::value<std::string>()->default_value("committed"))("pareto-front",
         "Write the non-dominated members of the retained parent population to this JSON file after the run (only "
         "effective with Pareto-based algorithms, e.g. operon_nsgp). The front is computed from the fitness vectors "
-        "with the --epsilon tolerance used by the search: epsilon-equivalent individuals are listed once",
+        "by exact dominance, so individuals with identical fitness but different expressions are all listed. With "
+        "--epsilon > 0, each group of individuals within epsilon of its first member (in fitness order) is listed "
+        "once; the model printed at the end of the run (see --model-selection) is always listed. With linear "
+        "scaling on, the listed expression is the fitted model, including its scale and offset",
         cxxopts::value<std::string>())("model-selection",
-        "Pareto front model selection: obj0 (lowest first objective), mdl, bic, aic",
+        "Final model selection (the model printed at the end of the run): the best retained non-dominated model by "
+        "obj0 (lowest first objective), mdl, bic or aic. For mdl, bic and aic the per-generation report uses the "
+        "cheaper stored-rank approximation",
         cxxopts::value<std::string>()->default_value("obj0"))("mdl-likelihood",
         "Likelihood for MDL/BIC/AIC model selection: gaussian or poisson",
         cxxopts::value<std::string>()->default_value("gaussian"))("checkpoint-interval",

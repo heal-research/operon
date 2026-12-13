@@ -348,6 +348,31 @@ if(TARGET operon_nsgp)
                 "-DARGS=--dataset;data/Poly-10.csv;--target;Y;--train;0:100;--test;100:200;--population-size;50;--pool-size;50;--threads;1;--seed;7;--generations;5;--iterations;0;--objective;nmse;--epsilon;1e9"
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/check_pareto_front.cmake"
     )
+    # The model printed at the end of the run is selected by --model-selection among all non-dominated retained
+    # models and must be in the export (as the same expression) even when epsilon thinning leaves a single entry.
+    foreach(criterion obj0 mdl bic aic)
+        add_test(
+            NAME cli_nsgp_selected_model_in_thinned_front_${criterion}
+            COMMAND "${CMAKE_COMMAND}"
+                    "-DNSGP=$<TARGET_FILE:operon_nsgp>"
+                    "-DOUT=${CMAKE_CURRENT_BINARY_DIR}/selected-thinned-front-${criterion}.json"
+                    "-DWORKDIR=${CMAKE_SOURCE_DIR}"
+                    "-DEXPECT_COUNT=1"
+                    "-DEXPECT_SELECTED_LISTED=1"
+                    "-DARGS=--dataset;data/Poly-10.csv;--target;Y;--train;0:100;--test;100:200;--population-size;50;--pool-size;50;--threads;1;--seed;7;--generations;5;--iterations;0;--objective;nmse;--epsilon;1e9;--model-selection;${criterion}"
+                    -P "${CMAKE_CURRENT_SOURCE_DIR}/check_pareto_front.cmake"
+        )
+        add_test(
+            NAME cli_nsgp_selected_model_in_front_${criterion}
+            COMMAND "${CMAKE_COMMAND}"
+                    "-DNSGP=$<TARGET_FILE:operon_nsgp>"
+                    "-DOUT=${CMAKE_CURRENT_BINARY_DIR}/selected-front-${criterion}.json"
+                    "-DWORKDIR=${CMAKE_SOURCE_DIR}"
+                    "-DEXPECT_SELECTED_LISTED=1"
+                    "-DARGS=--dataset;data/Poly-10.csv;--target;Y;--train;0:100;--test;100:200;--population-size;128;--pool-size;128;--threads;1;--seed;7;--generations;10;--iterations;0;--objective;nmse;--epsilon;0;--model-selection;${criterion}"
+                    -P "${CMAKE_CURRENT_SOURCE_DIR}/check_pareto_front.cmake"
+        )
+    endforeach()
 endif()
 
 # ---- Command-line programs: option validation and error reporting ----
