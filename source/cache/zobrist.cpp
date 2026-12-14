@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright 2019-2025 Heal Research
 // SPDX-FileCopyrightText: Copyright 2025-present Bogdan Burlacu and contributors
 
-#include "operon/hash/zobrist.hpp"
+#include "operon/cache/zobrist.hpp"
 
 #include <algorithm>
 #include <array>

@@ -19,7 +19,7 @@
 #include "operon/core/problem.hpp"
 #include "operon/core/version.hpp"
 #include "operon/formatter/formatter.hpp"
-#include "operon/hash/zobrist.hpp"
+#include "operon/cache/zobrist.hpp"
 #include "operon/interpreter/interpreter.hpp"
 #include "operon/operators/creator.hpp"
 #include "operon/operators/crossover.hpp"

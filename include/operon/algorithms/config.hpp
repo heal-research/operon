@@ -9,7 +9,7 @@
 
 namespace Operon {
 
-class Zobrist; // forward declaration — include operon/hash/zobrist.hpp to use
+class Zobrist; // forward declaration — include operon/cache/zobrist.hpp to use
 
 struct GeneticAlgorithmConfig {
     size_t Generations; // generation limit

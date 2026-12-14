@@ -9,7 +9,7 @@
 #include <atomic>
 #include <memory>
 
-#include "operon/hash/zobrist.hpp"
+#include "operon/cache/zobrist.hpp"
 #include "operon/interpreter/backend/jit/jit_compiler.hpp"
 #include "operon/operators/evaluator.hpp"
 #include "operon/operon_export.hpp"

@@ -2,8 +2,8 @@
 // SPDX-FileCopyrightText: Copyright 2019-2025 Heal Research
 // SPDX-FileCopyrightText: Copyright 2025-present Bogdan Burlacu and contributors
 
-#ifndef OPERON_HASH_ZOBRIST_HPP
-#define OPERON_HASH_ZOBRIST_HPP
+#ifndef OPERON_CACHE_ZOBRIST_HPP
+#define OPERON_CACHE_ZOBRIST_HPP
 
 #include <array>
 #include <atomic>

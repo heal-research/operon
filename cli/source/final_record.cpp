@@ -16,7 +16,7 @@
 #include <stdexcept>
 #include <system_error>
 
-#include "operon/hash/model_ref.hpp"
+#include "operon/core/model_digest.hpp"
 #include "operon/operators/generator.hpp"
 #include "stop_signal.hpp"
 
@@ -200,7 +200,7 @@ auto SerializeFinalRecord(FinalRecord const& r) -> std::string
     });
     auto const model = OrNull(r.Model, [](FinalModel const& m) {
         return fmt::format(R"({{"selection_rule":{},"model_ref":{},"infix":{}}})", Quote(m.SelectionRule),
-            Quote(m.ModelRef), Quote(m.Infix));
+            Quote(m.ModelDigest), Quote(m.Infix));
     });
 
     std::string producer;
@@ -471,7 +471,7 @@ auto FinalRun::Abandon() -> void
 
 auto FinalRun::SetModel(std::string selectionRule, Operon::Tree const& tree, std::string infix) -> void
 {
-    model_ = FinalModel { std::move(selectionRule), Operon::ModelRef(tree), std::move(infix) };
+    model_ = FinalModel { std::move(selectionRule), Operon::ModelDigest(tree), std::move(infix) };
 }
 
 auto FinalRun::Finish(int exitCode) -> int

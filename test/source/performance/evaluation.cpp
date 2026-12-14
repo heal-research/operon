@@ -30,7 +30,7 @@
 #include "operon/operators/selector.hpp"
 #include "operon/optimizer/optimizer.hpp"
 #ifdef HAVE_ASMJIT
-#include "operon/hash/zobrist.hpp"
+#include "operon/cache/zobrist.hpp"
 #include "operon/interpreter/backend/jit/jit_evaluator.hpp"
 #endif
 

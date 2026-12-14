@@ -15,10 +15,6 @@
 #include "operon/core/individual.hpp"
 #include "operon/operon_export.hpp"
 
-namespace Operon {
-struct ZobristState;
-}
-
 namespace Operon::Serialization {
 
 // ---- JSON ----
@@ -59,11 +55,10 @@ struct OPERON_EXPORT CacheCheckpoint {
     std::vector<Operon::Scalar> Values;
 };
 
-OPERON_EXPORT auto ToCacheCheckpoint(ZobristState const& state) -> CacheCheckpoint;
-// Throws std::invalid_argument if the arrays are inconsistent (different lengths, a fitness length of zero or a sum of
-// lengths that is not the number of values, keys that are not strictly ascending, an unknown visibility, a maximum age
-// that is not representable); the checks use checked arithmetic and never index out of bounds.
-OPERON_EXPORT auto ToZobristState(CacheCheckpoint const& cache) -> ZobristState;
+// Empty if the arrays of `cache` are consistent (equal lengths, at most MaxCheckpointCacheEntries entries, a known
+// visibility, a MaxAge that fits std::size_t, entry lengths between 1 and MaxCheckpointObjectives that add up to
+// Values.size(), strictly ascending keys), else the reason.
+OPERON_EXPORT auto CacheProblem(CacheCheckpoint const& cache) -> std::string;
 
 // What the checkpointed run computed with, as a set of named groups of options (dataset, evaluation, search, ...), each
 // reduced to a hash. The writer decides the groups; a reader compares them group by group before it trusts anything

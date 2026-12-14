@@ -8,7 +8,7 @@
 #include "operon/core/dispatch.hpp" // for DispatchTable
 #include "operon/core/individual.hpp" // for Comparison
 #include "operon/core/types.hpp" // for Span
-#include "operon/hash/zobrist.hpp" // for CacheVisibility
+#include "operon/cache/zobrist.hpp" // for CacheVisibility
 #include "operon/interpreter/interpreter.hpp" // for Interpreter
 #include "operon/operators/shape_constrained_evaluator.hpp" // for ShapeConstraintSpec
 #include "operon/optimizer/optimizer.hpp"

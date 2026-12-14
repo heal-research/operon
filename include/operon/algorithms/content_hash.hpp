@@ -2,15 +2,16 @@
 // SPDX-FileCopyrightText: Copyright 2019-2025 Heal Research
 // SPDX-FileCopyrightText: Copyright 2025-present Bogdan Burlacu and contributors
 
-#ifndef OPERON_HASH_CONTENT_HASH_HPP
-#define OPERON_HASH_CONTENT_HASH_HPP
+#ifndef OPERON_ALGORITHMS_CONTENT_HASH_HPP
+#define OPERON_ALGORITHMS_CONTENT_HASH_HPP
 
 #include "operon/core/tree.hpp"
 #include "operon/core/types.hpp"
-#include "operon/hash/zobrist.hpp"
 #include "operon/operon_export.hpp"
 
 namespace Operon {
+
+class Zobrist;
 
 // Cheap, position-independent (content-addressed) structural hash for a Tree,
 // intended for subexpression memoization/dedup rather than Zobrist's whole-tree

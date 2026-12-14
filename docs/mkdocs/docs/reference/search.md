@@ -36,7 +36,7 @@ Thread-count independence of what is committed (parents, fitness, ranks, worker 
 
 ## Transposition cache
 
-Header: [`operon/hash/zobrist.hpp`](https://github.com/heal-research/operon/blob/main/include/operon/hash/zobrist.hpp)
+Header: [`operon/cache/zobrist.hpp`](https://github.com/heal-research/operon/blob/main/include/operon/cache/zobrist.hpp)
 
 ```cpp
 Zobrist cache { rng, maxLength, problem.GetInputs(),

@@ -15,7 +15,8 @@
 
 #include "operon/algorithms/ga_base.hpp"
 #include "operon/core/serialization.hpp"
-#include "operon/hash/zobrist.hpp"
+#include "operon/cache/zobrist.hpp"
+#include "operon/cache/zobrist_checkpoint.hpp"
 
 // What a command-line checkpoint stores and what --resume restores, step by step as cli/source/util.cpp does
 // (MaybeSaveCheckpoint, ResumeFromCheckpoint), without the option parsing. A resumed run built with RestoreCheckpoint

@@ -12,8 +12,8 @@
 #include "operon/core/node.hpp"
 #include "operon/core/pset.hpp"
 #include "operon/core/tree.hpp"
-#include "operon/hash/content_hash.hpp"
-#include "operon/hash/zobrist.hpp"
+#include "operon/algorithms/content_hash.hpp"
+#include "operon/cache/zobrist.hpp"
 #include "operon/operators/creator.hpp"
 #include "operon/operators/initializer.hpp"
 

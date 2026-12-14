@@ -47,6 +47,7 @@ endif()
 
 add_library(
     operon_operon
+    source/algorithms/content_hash.cpp
     source/algorithms/domain_pruning.cpp
     source/algorithms/enumeration.cpp
     source/algorithms/gp.cpp
@@ -57,8 +58,11 @@ add_library(
     source/algorithms/probes/population_trace.cpp
     source/algorithms/probes/registry.cpp
     source/algorithms/solution_archive.cpp
+    source/cache/zobrist.cpp
+    source/cache/zobrist_checkpoint.cpp
     source/core/dataset.cpp
     source/core/distance.cpp
+    source/core/model_digest.cpp
     source/core/serialization.cpp
     source/core/tree_diff.cpp
     source/core/version.cpp
@@ -67,10 +71,7 @@ add_library(
     source/formatter/infix.cpp
     source/formatter/postfix.cpp
     source/formatter/tree.cpp
-    source/hash/content_hash.cpp
-    source/hash/model_ref.cpp
     source/hash/sha256.cpp
-    source/hash/zobrist.cpp
     source/interpreter/affine_evaluator.cpp
     source/interpreter/interpreter.cpp
     source/interpreter/interval_evaluator.cpp

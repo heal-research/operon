@@ -8,7 +8,7 @@
 #include <cstdint>
 
 #include "operon/algorithms/probes/probe.hpp"
-#include "operon/hash/zobrist.hpp"
+#include "operon/cache/zobrist.hpp"
 
 namespace Operon {
 

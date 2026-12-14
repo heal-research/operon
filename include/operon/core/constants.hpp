@@ -14,12 +14,6 @@ namespace Operon {
 // - Relaxed: hash only the node label
 enum HashMode { Strict = 0x1, Relaxed = 0x2 };
 
-enum HashFunction {
-    XXHash,
-    MetroHash,
-    FNV1Hash,
-};
-
 // M_PI, M_PI_2, M_PI_4, M_1_PI, M_2_PI, M_2_SQRTPI, M_SQRT2, M_SQRT1_2, M_E, M_LOG2E, M_LOG10E, M_LN2, M_LN10
 struct Math {
     static double constexpr Pi = 3.141592653589793115997963468544185161590576171875;

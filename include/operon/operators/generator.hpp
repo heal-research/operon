@@ -10,7 +10,7 @@
 #include <optional>
 
 #include "operon/core/operator.hpp"
-#include "operon/hash/zobrist.hpp"
+#include "operon/cache/zobrist.hpp"
 #include "operon/operators/crossover.hpp"
 #include "operon/operators/evaluator.hpp"
 #include "operon/operators/local_search.hpp"

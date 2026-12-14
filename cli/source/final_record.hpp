@@ -36,7 +36,7 @@ namespace Operon::Cli {
 
 struct FinalModel {
     std::string SelectionRule; // obj0 | mdl | bic | aic
-    std::string ModelRef; // Operon::ModelRef of the final tree (lowercase hex SHA-256)
+    std::string ModelDigest; // Operon::ModelDigest of the final tree
     std::string Infix; // the model as printed, with round-trip precision
 };
 

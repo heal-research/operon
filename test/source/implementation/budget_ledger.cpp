@@ -35,7 +35,7 @@
 #include "operon/core/pset.hpp"
 #include "operon/core/serialization.hpp"
 #include "operon/core/types.hpp"
-#include "operon/hash/zobrist.hpp"
+#include "operon/cache/zobrist.hpp"
 #include "operon/operators/creator.hpp"
 #include "operon/operators/crossover.hpp"
 #include "operon/operators/evaluator.hpp"

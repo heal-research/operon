@@ -8,8 +8,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <string_view>
 
-#include "operon/core/constants.hpp"
 #include "operon/core_export.hpp"
 
 namespace Operon {

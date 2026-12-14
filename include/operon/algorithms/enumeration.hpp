@@ -18,13 +18,13 @@
 #include <gsl/pointers>
 #include <gtl/phmap.hpp>
 
+#include "operon/algorithms/content_hash.hpp"
 #include "operon/algorithms/domain_pruning.hpp"
 #include "operon/algorithms/enumeration_canonicalizer.hpp" // for CanonicalizeEnumerationTree
 #include "operon/algorithms/stoppable.hpp" // for Operon::ReportCallback, StoppableAlgorithm
 #include "operon/core/grammar.hpp"
 #include "operon/core/tree.hpp"
-#include "operon/hash/content_hash.hpp"
-#include "operon/hash/zobrist.hpp"
+#include "operon/cache/zobrist.hpp"
 #include "operon/information_criteria/minimum_description_length.hpp" // for ParameterDescriptionLength
 #include "operon/operators/evaluator.hpp" // for EvaluatorBase, Individual, detail::ProfileSigma, FitLinearScaling
 #include "operon/operators/local_search.hpp" // for CoefficientOptimizer, OptimizerBase/FitResult/FitFailure fwd decls
