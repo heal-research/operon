@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <limits>
 #include <operon/operon_export.hpp>
 #include <random>
 #include <stdexcept>
@@ -41,6 +42,13 @@ namespace {
             auto b = stats.mean_y - (a * stats.mean_x); // offset
             return { a, b };
         }
+    }
+
+    // mse floored at epsilon^2 (the floor ProfileSigma puts on sigma), so a perfect fit has a finite criterion.
+    auto ClampedMse(Operon::Scalar mse) -> Operon::Scalar
+    {
+        constexpr auto eps = std::numeric_limits<Operon::Scalar>::epsilon();
+        return std::max(mse, eps * eps);
     }
 
     // Outlined so the hot default path (skipNonFinite_ == false) keeps `Evaluate` inlinable into
@@ -316,8 +324,11 @@ auto OPERON_EXPORT BayesianInformationCriterionEvaluator<ScalarDispatch>::Score(
     auto const& tree = ind.Genotype;
     auto p = static_cast<Operon::Scalar>(std::ranges::count_if(tree.Nodes(), &Operon::Node::Optimize));
     auto n = static_cast<Operon::Scalar>(Evaluator::GetProblem()->TrainingRange().Size());
-    auto mse = Evaluator<ScalarDispatch>::Score(rng, ind, buf, std::move(evaluated)).front();
-    auto bic = (n * std::log(mse)) + (p * std::log(n));
+    auto const mse = Evaluator<ScalarDispatch>::Score(rng, ind, buf, std::move(evaluated)).front();
+    if (mse >= EvaluatorBase::ErrMax) { // the base evaluator reports a non-finite mse as ErrMax
+        return typename EvaluatorBase::ReturnType { EvaluatorBase::ErrMax };
+    }
+    auto bic = (n * std::log(ClampedMse(mse))) + (p * std::log(n));
     if (!std::isfinite(bic)) {
         bic = EvaluatorBase::ErrMax;
     }
@@ -329,9 +340,14 @@ auto OPERON_EXPORT AkaikeInformationCriterionEvaluator<ScalarDispatch>::Score(Op
     Operon::Individual const& ind, Operon::Span<Operon::Scalar> buf, std::optional<EvaluatedBuffer> evaluated) const ->
     typename EvaluatorBase::ReturnType
 {
-    auto mse = Evaluator<ScalarDispatch>::Score(rng, ind, buf, std::move(evaluated)).front();
+    auto const& tree = ind.Genotype;
+    auto p = static_cast<Operon::Scalar>(std::ranges::count_if(tree.Nodes(), &Operon::Node::Optimize));
     auto n = static_cast<Operon::Scalar>(Evaluator::GetProblem()->TrainingRange().Size());
-    auto aik = n / 2 * (std::log(Operon::Math::Tau) + std::log(mse) + 1);
+    auto const mse = Evaluator<ScalarDispatch>::Score(rng, ind, buf, std::move(evaluated)).front();
+    if (mse >= EvaluatorBase::ErrMax) { // the base evaluator reports a non-finite mse as ErrMax
+        return typename EvaluatorBase::ReturnType { EvaluatorBase::ErrMax };
+    }
+    auto aik = (n * std::log(ClampedMse(mse))) + (2 * p);
     if (!std::isfinite(aik)) {
         aik = EvaluatorBase::ErrMax;
     }
