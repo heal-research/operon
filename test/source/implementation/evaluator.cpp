@@ -1242,6 +1242,108 @@ TEST_CASE("BIC and AIC honor Problem linear scaling flag", "[evaluator][informat
     CHECK(aicScaled != aicUnscaled);
 }
 
+TEST_CASE("BIC and AIC penalize the parameter count", "[evaluator][information-criteria]")
+{
+    EvaluatorFixture fix;
+    using DTable = EvaluatorFixture::DTable;
+
+    // Same predictions, one extra parameter: the constant 1 multiplies the sum exactly.
+    auto const nParams = [](Operon::Tree const& t) {
+        return std::ranges::count_if(t.Nodes(), &Operon::Node::Optimize);
+    };
+    auto const small = fix.tree;
+    auto const large = [&]() -> Operon::Tree {
+        auto t = InfixParser::ParseOrThrow("(X1 + X2 + X3) * 1", fix.ds);
+        for (auto& node : t.Nodes()) {
+            if (node.IsVariable()) {
+                node.Value = static_cast<Operon::Scalar>(0.1);
+            }
+        }
+        return t;
+    }();
+    REQUIRE(nParams(large) == nParams(small) + 1);
+
+    auto const indSmall = EvaluatorFixture::MakeIndividual(small);
+    auto const indLarge = EvaluatorFixture::MakeIndividual(large);
+    auto const n = static_cast<double>(EvaluatorFixture::Nrow);
+
+    BayesianInformationCriterionEvaluator<DTable> const bic { &fix.problem, &fix.dtable };
+    AkaikeInformationCriterionEvaluator<DTable> const aic { &fix.problem, &fix.dtable };
+
+    auto const dBic = static_cast<double>(bic(fix.rng, indLarge)[0]) - static_cast<double>(bic(fix.rng, indSmall)[0]);
+    auto const dAic = static_cast<double>(aic(fix.rng, indLarge)[0]) - static_cast<double>(aic(fix.rng, indSmall)[0]);
+    CHECK_THAT(dBic, Catch::Matchers::WithinAbs(std::log(n), 1e-2));
+    CHECK_THAT(dAic, Catch::Matchers::WithinAbs(2.0, 1e-2));
+}
+
+TEST_CASE("BIC and AIC weigh the fit term by n * log(mse)", "[evaluator][information-criteria]")
+{
+    EvaluatorFixture fix;
+    using DTable = EvaluatorFixture::DTable;
+    fix.problem.SetLinearScalingEnabled(false);
+
+    auto const withWeight = [&](Operon::Scalar w) {
+        auto t = fix.tree;
+        for (auto& node : t.Nodes()) {
+            if (node.IsVariable()) {
+                node.Value = w;
+            }
+        }
+        return EvaluatorFixture::MakeIndividual(t);
+    };
+    auto const a = withWeight(0.1F); // same structure, so the same parameter count
+    auto const b = withWeight(0.5F);
+
+    Evaluator<DTable> const mseEvaluator { &fix.problem, &fix.dtable, Operon::MSE {} };
+    auto const mseA = static_cast<double>(mseEvaluator(fix.rng, a)[0]);
+    auto const mseB = static_cast<double>(mseEvaluator(fix.rng, b)[0]);
+    REQUIRE(mseA > 0);
+    REQUIRE(mseB > 0);
+    auto const expected = static_cast<double>(EvaluatorFixture::Nrow) * std::log(mseB / mseA);
+
+    BayesianInformationCriterionEvaluator<DTable> const bic { &fix.problem, &fix.dtable };
+    AkaikeInformationCriterionEvaluator<DTable> const aic { &fix.problem, &fix.dtable };
+    CHECK(static_cast<double>(bic(fix.rng, b)[0]) - static_cast<double>(bic(fix.rng, a)[0])
+        == Catch::Approx(expected).epsilon(1e-3));
+    CHECK(static_cast<double>(aic(fix.rng, b)[0]) - static_cast<double>(aic(fix.rng, a)[0])
+        == Catch::Approx(expected).epsilon(1e-3));
+}
+
+TEST_CASE("BIC and AIC score a model with non-finite predictions as ErrMax", "[evaluator][information-criteria]")
+{
+    EvaluatorFixture fix;
+    using DTable = EvaluatorFixture::DTable;
+    fix.problem.SetLinearScalingEnabled(false);
+
+    auto const ind = EvaluatorFixture::MakeIndividual(InfixParser::ParseOrThrow("log(X1)", fix.ds)); // X1 < 0 gives NaN
+
+    BayesianInformationCriterionEvaluator<DTable> const bic { &fix.problem, &fix.dtable };
+    AkaikeInformationCriterionEvaluator<DTable> const aic { &fix.problem, &fix.dtable };
+    CHECK(bic(fix.rng, ind)[0] == EvaluatorBase::ErrMax);
+    CHECK(aic(fix.rng, ind)[0] == EvaluatorBase::ErrMax);
+}
+
+TEST_CASE("BIC and AIC score a perfect fit as the best model", "[evaluator][information-criteria]")
+{
+    EvaluatorFixture fix;
+    using DTable = EvaluatorFixture::DTable;
+    fix.problem.SetLinearScalingEnabled(false); // the perfect tree has SSR = 0 exactly
+
+    auto const perfect = EvaluatorFixture::MakeIndividual(fix.perfectTree);
+    auto const imperfect = EvaluatorFixture::MakeIndividual(fix.tree);
+
+    BayesianInformationCriterionEvaluator<DTable> const bic { &fix.problem, &fix.dtable };
+    AkaikeInformationCriterionEvaluator<DTable> const aic { &fix.problem, &fix.dtable };
+
+    for (auto const* ev : std::array<Operon::EvaluatorBase const*, 2> { &bic, &aic }) {
+        auto const best = (*ev)(fix.rng, perfect)[0];
+        auto const other = (*ev)(fix.rng, imperfect)[0];
+        CHECK(std::isfinite(best));
+        CHECK(best < EvaluatorBase::ErrMax);
+        CHECK(best < other);
+    }
+}
+
 TEST_CASE("Problem linear scaling flag toggles Evaluator behavior", "[evaluator]")
 {
     EvaluatorFixture fix;
