@@ -429,9 +429,16 @@ auto TreeCompiler::CompileAVX2(Operon::Tree const& tree) -> std::unique_ptr<Comp
     auto const& nodes = tree.Nodes();
     auto varOrder = VarOrder(tree);
 
+    // Function weights and coefficients on non-terminals are not supported: the caller falls back to the interpreter.
     int nConsts = 0;
     for (auto const& n : nodes) {
+        if (n.IsFunction() && n.Value != 1.0F) {
+            return nullptr;
+        }
         if (n.Optimize) {
+            if (!n.IsVariable() && !n.IsConstant()) {
+                return nullptr;
+            }
             ++nConsts;
         }
     }
@@ -570,7 +577,13 @@ auto TreeCompiler::CompileJacobian(JacobianDag const& dag) -> std::unique_ptr<Co
         // Count optimizable constants in the original portion only.
         int nConsts = 0;
         for (std::size_t i = 0; i < dag.OriginalSize; ++i) {
+            if (nodes[i].IsFunction() && nodes[i].Value != 1.0F) {
+                return nullptr;
+            }
             if (nodes[i].Optimize) {
+                if (!nodes[i].IsVariable() && !nodes[i].IsConstant()) {
+                    return nullptr;
+                }
                 ++nConsts;
             }
         }

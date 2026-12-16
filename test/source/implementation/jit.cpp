@@ -990,6 +990,98 @@ TEST_CASE("CompileJacobian correctness - variable weights", "[jit][jacobian]")
         < maxDivergeRate);
 }
 
+// The JIT supports neither function weights nor coefficients on non-terminals; it declines such trees.
+TEST_CASE("JIT declines weighted and optimized function nodes", "[jit][weights]")
+{
+    JIT::JitRuntimePool compilerPool;
+    JIT::TreeCompiler compiler { &compilerPool };
+    if (!compiler.HasAVX2()) {
+        SKIP("AVX2 not available");
+    }
+
+    auto ds = Dataset("./data/Poly-10.csv", /*hasHeader=*/true);
+    auto tree = InfixParser::ParseOrThrow("X1 + sin(X2) * X3", ds);
+    CHECK(compiler.CompileAVX2(tree) != nullptr);
+    CHECK(compiler.CompileJacobian(BuildJacobianDag(tree)) != nullptr);
+
+    SECTION("weighted function")
+    {
+        for (auto& n : tree.Nodes()) {
+            if (n.IsSin()) {
+                n.Value = 2.0F;
+            }
+        }
+        CHECK(compiler.CompileAVX2(tree) == nullptr);
+        CHECK(compiler.CompileJacobian(BuildJacobianDag(tree)) == nullptr);
+    }
+
+    SECTION("optimized function")
+    {
+        for (auto& n : tree.Nodes()) {
+            if (n.IsSin()) {
+                n.Optimize = true;
+            }
+        }
+        CHECK(compiler.CompileAVX2(tree) == nullptr);
+        CHECK(compiler.CompileJacobian(BuildJacobianDag(tree)) == nullptr);
+    }
+
+    SECTION("optimized ref")
+    {
+        auto const x1 = ds.GetVariable("X1")->Hash;
+        auto const x2 = ds.GetVariable("X2")->Hash;
+        auto variable = Node(NodeType::Variable, x1);
+        variable.Optimize = false;
+        auto ref = Node::Ref(0);
+        ref.Optimize = true;
+        auto later = Node(NodeType::Variable, x2);
+        auto add = Node::Function(Operon::Hash(BuiltinOp::Add), 2);
+        auto reference = Tree({ variable, ref, later, add }).UpdateNodes();
+        CHECK(compiler.CompileAVX2(reference) == nullptr);
+        CHECK(compiler.CompileJacobian(BuildJacobianDag(reference)) == nullptr);
+    }
+}
+
+// A tree the JIT declines is evaluated by the interpreter, which applies the function weights.
+TEST_CASE("JitEvaluator matches the interpreter on weighted function nodes", "[jit][evaluator][weights]")
+{
+    auto ds = Dataset("./data/Poly-10.csv", /*hasHeader=*/true);
+    auto const range = Range { 0, 200 };
+
+    Problem problem { &ds };
+    problem.SetTarget("Y");
+    problem.SetTrainingRange(range);
+    auto inputs = ds.VariableHashes();
+    std::erase(inputs, ds.GetVariable("Y").value().Hash);
+    problem.SetInputs(inputs);
+
+    RandomGenerator rng(1234);
+    JIT::JitZobrist zobrist(rng, /*maxLength=*/50, inputs);
+
+    DTable dtable;
+    Evaluator<DTable> refEval(&problem, &dtable, MSE {});
+    JIT::JitEvaluator jitEval(&problem, &zobrist, MSE {});
+
+    auto tree = InfixParser::ParseOrThrow("X1 + sin(X2) * X3", ds);
+    for (auto& n : tree.Nodes()) {
+        if (n.IsSin()) {
+            n.Value = 2.0F;
+        } else if (n.IsMultiplication()) {
+            n.Value = -1.5F;
+        }
+    }
+    REQUIRE(jitEval.GetOrCompile(tree) == nullptr);
+
+    Individual refInd(1);
+    Individual jitInd(1);
+    refInd.Genotype = tree;
+    jitInd.Genotype = tree;
+    auto const refFit = refEval(rng, refInd)[0];
+    auto const jitFit = jitEval(rng, jitInd)[0];
+    REQUIRE(std::isfinite(refFit));
+    CHECK(jitFit == Catch::Approx(refFit).epsilon(1e-3F));
+}
+
 TEST_CASE("CompileJacobian performance vs JacRev", "[jit][jacobian][performance]")
 {
     JIT::JitRuntimePool compilerPool;
