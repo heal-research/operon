@@ -174,7 +174,14 @@ auto InitOptions(std::string const& name, std::string const& desc, int width) ->
         "generation counts only if everything it spent still fits in the budget, so a run can end with less than the "
         "budget used; initialization always counts and may exceed it. Must be at least --population-size",
         cxxopts::value<std::string>()->default_value("1000000"))("iterations", "Local optimization iterations",
-        cxxopts::value<size_t>()->default_value("0"))("selection-pressure",
+        cxxopts::value<size_t>()->default_value("0"))("restarts",
+        "Extra coefficient optimizer starts per local search (0 = a single fit). Each starts from a copy of the individual's "
+        "coefficients perturbed by --restart-scale; of the fits that succeed and beat the carried start, the one with the "
+        "lowest cost is kept; the optimizer work of all fits is counted (operon_gp and operon_nsgp only)",
+        cxxopts::value<size_t>()->default_value("0"))("restart-scale",
+        "Relative size of the coefficient perturbation of a restart: c + scale * (|c| * z1 + 0.1 * z2) with z1 and z2 "
+        "drawn from N(0, 1) (operon_gp and operon_nsgp only)",
+        cxxopts::value<double>()->default_value("0.1"))("selection-pressure",
         "Not supported (rejected); in operon_gp/operon_nsgp set the maximum selection pressure with "
         "--offspring-generator os:<max-pressure>[:<comparison-factor>]",
         cxxopts::value<std::string>())("maxlength", "Maximum length", cxxopts::value<size_t>()->default_value("50"))(
@@ -620,6 +627,19 @@ namespace {
                             "read it",
                     program) });
         }
+        for (auto const* option : { "restarts", "restart-scale" }) {
+            if (result.count(option) != 0 && program == "operon_enum") {
+                return tl::unexpected(Error { ErrorCode::InvalidArguments, fmt::format("--{}", option),
+                    "is only used by operon_gp and operon_nsgp; operon_enum does not read it" });
+            }
+        }
+        if (auto const scale = result["restart-scale"].as<double>(); !(std::isfinite(scale) && scale >= 0.0)) {
+            return tl::unexpected(Error { ErrorCode::InvalidArguments, "--restart-scale", "must be a finite number >= 0" });
+        }
+        if (result["restarts"].as<std::size_t>() > 0 && result["iterations"].as<std::size_t>() == 0) {
+            return tl::unexpected(Error { ErrorCode::InvalidArguments, "--restarts",
+                "needs --iterations > 0: with 0 iterations the coefficient optimizer never runs" });
+        }
         // operon_enum treats an explicit 0 as "all hardware threads" (see EnumerationEngine::Build); the
         // population-based programs construct their executor from the value directly.
         if (result.count("threads") != 0 && program != "operon_enum") {
@@ -679,6 +699,9 @@ auto ParseOptions(cxxopts::Options&& opts, int argc, char** argv) -> cxxopts::Pa
     auto unsupported = [&](std::string_view option) {
         if (option == "selection-pressure") {
             return true;
+        }
+        if (option == "restarts" || option == "restart-scale") {
+            return program == "operon_enum";
         }
         if (option == "epsilon") {
             return program != "operon_nsgp";

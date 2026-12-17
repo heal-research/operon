@@ -64,6 +64,7 @@ add_executable(operon_test
     source/implementation/optimizer.cpp
     source/implementation/probes.cpp
     source/implementation/random.cpp
+    source/implementation/restarting_optimizer.cpp
     source/implementation/selection.cpp
     source/implementation/stop_reasons.cpp
     source/implementation/serialization.cpp
@@ -409,6 +410,26 @@ if(TARGET operon_gp AND TARGET operon_nsgp)
         "--dataset;${operon_cli_data};--target;Y;--epsilon;1e-3")
     add_cli_test(nsgp_accepts_epsilon operon_nsgp ok "iteration"
         "--dataset;${operon_cli_data};--target;Y;--population-size;10;--pool-size;10;--threads;1;--seed;1;--generations;1;--epsilon;1e-3")
+    add_cli_test(gp_rejects_restarts_without_iterations operon_gp fail
+        "error: --restarts: needs --iterations > 0"
+        "--dataset;${operon_cli_data};--target;Y;--restarts;2")
+    add_cli_test(gp_rejects_negative_restart_scale operon_gp fail
+        "error: --restart-scale: must be a finite number >= 0"
+        "--dataset;${operon_cli_data};--target;Y;--iterations;3;--restarts;1;--restart-scale;-1")
+    add_cli_test(enum_rejects_restarts operon_enum fail
+        "error: --restarts: is only used by operon_gp and operon_nsgp"
+        "--dataset;${operon_cli_data};--target;Y;--restarts;2")
+    # --restarts does extra coefficient-optimizer work.
+    foreach(program operon_gp operon_nsgp)
+        add_test(
+            NAME cli_${program}_restarts_do_extra_work
+            COMMAND "${CMAKE_COMMAND}"
+                    "-DCLI=$<TARGET_FILE:${program}>"
+                    "-DWORKDIR=${CMAKE_SOURCE_DIR}"
+                    "-DARGS=--dataset|data/Poly-10.csv|--target|Y|--population-size|10|--pool-size|10|--threads|1|--seed|1|--generations|2|--iterations|3|--local-search-probability|1"
+                    -P "${CMAKE_CURRENT_SOURCE_DIR}/check_restarts_effect.cmake"
+        )
+    endforeach()
 
     # build description
     add_cli_test(gp_capabilities operon_gp ok "\"schema\":\"operon.capabilities\".*\"program\":\"operon_gp\".*\"report-json\"" "--capabilities")

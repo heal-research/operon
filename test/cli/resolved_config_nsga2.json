@@ -74,7 +74,9 @@
     "kind": "levenberg-marquardt",
     "iterations": 0,
     "local_search_probability": 1,
-    "lamarckian_probability": 1
+    "lamarckian_probability": 1,
+    "restarts": 0,
+    "restart_scale": 0.1
   },
   "operators": {
     "creator": {
@@ -161,6 +163,8 @@
     "optimizer.iterations",
     "optimizer.local_search_probability",
     "optimizer.lamarckian_probability",
+    "optimizer.restarts",
+    "optimizer.restart_scale",
     "operators.crossover.probability",
     "operators.mutation.probability",
     "operators.female_selector.kind",

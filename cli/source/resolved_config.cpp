@@ -131,6 +131,8 @@ auto BuildResolvedConfig(cxxopts::ParseResult const& r, ResolvedObjects const& o
     optimizer.Set("iterations", o.Optimizer.Iterations());
     optimizer.Set("local_search_probability", c.LocalSearchProbability);
     optimizer.Set("lamarckian_probability", c.LamarckianProbability);
+    optimizer.Set("restarts", r["restarts"].as<std::size_t>());
+    optimizer.Set("restart_scale", r["restart-scale"].as<double>());
     doc.Add("optimizer", optimizer.Finish());
     Object creator;
     if (auto const* btc = dynamic_cast<BalancedTreeCreator const*>(&o.Creator)) {
@@ -244,7 +246,8 @@ auto BuildResolvedConfig(cxxopts::ParseResult const& r, ResolvedObjects const& o
              { "nonfinite-penalty-weight", "objective.nonfinite_penalty_weight" },
              { "iterations", "optimizer.iterations" },
              { "local-search-probability", "optimizer.local_search_probability" },
-             { "lamarckian-probability", "optimizer.lamarckian_probability" }, { "creator", "operators.creator.kind" },
+             { "lamarckian-probability", "optimizer.lamarckian_probability" }, { "restarts", "optimizer.restarts" },
+             { "restart-scale", "optimizer.restart_scale" }, { "creator", "operators.creator.kind" },
              { "crossover-probability", "operators.crossover.probability" },
              { "crossover-internal-probability", "operators.crossover.internal_probability" },
              { "mutation-probability", "operators.mutation.probability" },
