@@ -1,6 +1,6 @@
 {
   "schema": "operon.resolved_config",
-  "schema_version": "1.0",
+  "schema_version": "1.1",
   "algorithm": "nsga2",
   "engine": {
     "program": "operon_nsgp"

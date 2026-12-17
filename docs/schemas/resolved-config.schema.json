@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "operon.resolved_config: engine-resolved configuration with every default made explicit (resolved-config.json). Produced by the engine before any computation.",
   "x-schema": "operon.resolved_config",
-  "x-version": "1.0",
+  "x-version": "1.1",
   "$comment": "Extra keys are allowed at every level (additive minor versions); ALL keys, required or not, enter config_hash.",
   "type": "object",
   "required": [

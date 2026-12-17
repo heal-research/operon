@@ -49,7 +49,7 @@ auto BuildResolvedConfig(cxxopts::ParseResult const& r, ResolvedObjects const& o
     bool const nsga = o.Program == "operon_nsgp";
     Object doc;
     doc.Set("schema", "operon.resolved_config");
-    doc.Set("schema_version", "1.0");
+    doc.Set("schema_version", "1.1");
     doc.Set("algorithm", nsga ? "nsga2" : "gp");
     auto const info = GetBuildInfo();
     Object engine;
